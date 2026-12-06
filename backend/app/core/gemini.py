@@ -12,10 +12,8 @@ MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 CHAT_MODELS = [
     m for m in dict.fromkeys([
         os.getenv("GEMINI_CHAT_MODEL", "").strip(),
+        MODEL,
         "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-        os.getenv("GEMINI_MODEL", "").strip(),
     ]) if m
 ]
 CACHE_TTL = 3600
@@ -106,7 +104,7 @@ def generate_json(cache_key, system_instruction, prompt, schema, max_output_toke
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=8) as response:
+        with urllib.request.urlopen(request, timeout=14) as response:
             payload = json.loads(response.read().decode("utf-8"))
         text = _extract_text(payload)
         if not text:
@@ -132,7 +130,7 @@ def _extract_generate_content_text(payload):
 
 
 def generate_chat_reply(cache_key, system_instruction, history, message, max_output_tokens=600):
-    """Multi-turn conversational Gemini reply via standard generateContent REST API."""
+    """Multi-turn conversational Gemini reply using interactions API first, then generateContent."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None
@@ -141,6 +139,7 @@ def generate_chat_reply(cache_key, system_instruction, history, message, max_out
     if isinstance(cached, str) and cached.strip():
         return cached
 
+    transcript_lines = []
     contents = []
     for turn in (history or [])[-8:]:
         if not isinstance(turn, dict):
@@ -149,7 +148,9 @@ def generate_chat_reply(cache_key, system_instruction, history, message, max_out
         if not text:
             continue
         raw_role = str(turn.get("role") or "user").strip().lower()
-        role = "model" if raw_role in ("assistant", "model", "bot", "ai") else "user"
+        is_bot = raw_role in ("assistant", "model", "bot", "ai")
+        transcript_lines.append(f"{'Assistant' if is_bot else 'Parent/Student'}: {text[:800]}")
+        role = "model" if is_bot else "user"
         if contents and contents[-1]["role"] == role:
             contents[-1]["parts"].append({"text": text[:800]})
         else:
@@ -157,6 +158,7 @@ def generate_chat_reply(cache_key, system_instruction, history, message, max_out
 
     clean_message = str(message or "").strip()[:600]
     if clean_message:
+        transcript_lines.append(f"Parent/Student (current message): {clean_message}")
         if contents and contents[-1]["role"] == "user":
             contents[-1]["parts"].append({"text": clean_message})
         else:
@@ -164,6 +166,29 @@ def generate_chat_reply(cache_key, system_instruction, history, message, max_out
     elif not contents:
         return None
 
+    # Primary: proven /v1beta/interactions endpoint with configured MODEL
+    interaction_prompt = (
+        "Conversation transcript:\n"
+        + "\n".join(transcript_lines)
+        + "\n\nRespond directly to the current Parent/Student message. Return JSON {\"reply\": string}."
+    )
+    interaction_res = generate_json(
+        cache_key=cache_key + ":ix",
+        system_instruction=system_instruction,
+        prompt=interaction_prompt,
+        schema={
+            "type": "object",
+            "properties": {"reply": {"type": "string"}},
+            "required": ["reply"],
+        },
+        max_output_tokens=max_output_tokens,
+    )
+    if interaction_res and str(interaction_res.get("reply") or "").strip():
+        text = str(interaction_res["reply"]).strip()
+        _cache_set(cache_key, text)
+        return text
+
+    # Secondary: generateContent REST API
     body = {
         "systemInstruction": {"parts": [{"text": str(system_instruction or "")}]},
         "contents": contents,
