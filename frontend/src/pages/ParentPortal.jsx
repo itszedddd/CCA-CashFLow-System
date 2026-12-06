@@ -22,8 +22,7 @@ const DEFAULT_FREE_AI_MODELS = [
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Fastest Free)' },
   { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Balanced Free)' },
   { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Smart Free)' },
-  { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash (Detailed Free)' },
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Latest Free)' },
+  { id: 'gemini-flash-lite-latest', label: 'Gemini Flash-Lite Latest (Free)' },
   { id: 'gemma-4-26b-a4b-it', label: 'Gemma 4 26B IT (Open Free)' },
 ];
 

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Users, Search, CreditCard, ChevronRight,
+  Users, Search, CreditCard,
   AlertCircle, AlertTriangle, FileText, ArrowUpRight,
   Receipt, Archive
 } from 'lucide-react';
@@ -14,6 +14,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import Modal from '../components/Modal';
 import {
   DoubleVerifyField,
+  PresetAmountVerifyField,
   PaymentDoubleCheckReview,
   findFirstMismatch,
   isAmountVerified,
@@ -23,22 +24,10 @@ import {
   resolveSection,
   formatPeso,
   getGradeFeeBenchmarks,
+  suggestedFeeAmount,
 } from '../utils/schoolData';
 
 const GRADE_FILTERS = ['All', ...GRADE_LEVELS];
-
-function suggestedFeeAmount(student, feeType) {
-  const schedule = (student?.fee_schedules || []).find(
-    (fs) => (fs.category_name || '').toLowerCase() === feeType.toLowerCase()
-  );
-  const balance = schedule ? Math.max(0, (schedule.total_due || 0) - (schedule.total_paid || 0)) : 0;
-  if (!balance) return '0.00';
-  const benchmark = getGradeFeeBenchmarks(student.grade_level).find(
-    (fee) => fee.category_name.toLowerCase() === feeType.toLowerCase()
-  );
-  const monthly = benchmark?.monthly || 0;
-  return (monthly && balance >= monthly ? monthly : balance).toFixed(2);
-}
 
 export default function Collections() {
   const navigate = useNavigate();
@@ -71,6 +60,7 @@ export default function Collections() {
   const [payFeeType, setPayFeeType] = useState('Tuition Fee');
   const [payAmount, setPayAmount] = useState('0.00');
   const [confirmPayAmount, setConfirmPayAmount] = useState('');
+  const [isCustomPayAmount, setIsCustomPayAmount] = useState(false);
   const [payMethod, setPayMethod] = useState('Cash');
   const [payRef, setPayRef] = useState('');
   const [confirmPayRef, setConfirmPayRef] = useState('');
@@ -120,12 +110,14 @@ export default function Collections() {
   };
 
   const openQuickPay = (student) => {
+    const preset = suggestedFeeAmount(student, 'Tuition Fee');
     setSelectedStudentForPay(student);
     setPayOrNumber('');
     setConfirmPayOrNumber('');
     setPayFeeType('Tuition Fee');
-    setPayAmount(suggestedFeeAmount(student, 'Tuition Fee'));
+    setPayAmount(preset);
     setConfirmPayAmount('');
+    setIsCustomPayAmount(false);
     setPayMethod('Cash');
     setPayRemarks('');
     setPayRef('');
@@ -156,8 +148,8 @@ export default function Collections() {
       addToast('Please enter a valid amount', 'error');
       return;
     }
-    if (!isAmountVerified(payAmount, confirmPayAmount)) {
-      addToast('Entered Amount and Confirm Amount do not match. Check every digit.', 'error');
+    if (isCustomPayAmount && !isAmountVerified(payAmount, confirmPayAmount)) {
+      addToast('Entered Custom Amount and Confirm Amount do not match. Check every digit.', 'error');
       return;
     }
     if (payRef.trim()) {
@@ -362,17 +354,17 @@ export default function Collections() {
       </div>
 
       <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-md overflow-hidden">
-        <div className="hidden md:block">
+        <div className="hidden lg:block">
           <table className="w-full text-xs table-fixed"><caption className="sr-only">income records table 1</caption>
             <thead>
               <tr className="bg-slate-50/90 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700 text-slate-500 text-[10px] uppercase font-cinzel font-bold">
-                <th scope="col" className="text-left py-3.5 px-3 w-[18%]">Student &amp; Grade</th>
+                <th scope="col" className="text-left py-3.5 px-3 w-[17%]">Student &amp; Grade</th>
                 <th scope="col" className="text-left py-3.5 px-2.5 w-[12%]">Student LRN</th>
-                <th scope="col" className="text-left py-3.5 px-2.5 w-[13%]">Parent / Guardian</th>
+                <th scope="col" className="text-left py-3.5 px-2.5 w-[12%]">Parent / Guardian</th>
                 <th scope="col" className="text-right py-3.5 px-2.5 w-[13%]">Paid / Assessed</th>
                 <th scope="col" className="text-right py-3.5 px-2.5 w-[10%]">Balance</th>
-                <th scope="col" className="text-center py-3.5 px-2 w-[10%]">Status</th>
-                <th scope="col" className="text-right py-3.5 px-3 w-[24%]">Actions</th>
+                <th scope="col" className="text-center py-3.5 px-2 w-[9%]">Status</th>
+                <th scope="col" className="text-right py-3.5 px-3 w-[27%]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
@@ -435,21 +427,21 @@ export default function Collections() {
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right align-middle" onClick={(e) => e.stopPropagation()}>
-                      <div className="row-actions flex flex-wrap items-center justify-end gap-1.5">
+                      <div className="row-actions inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                         {!isAdmin && (
                           <button
                             onClick={() => openQuickPay(s)}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-emerald-700 transition hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 cursor-pointer"
+                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-emerald-700 transition hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 cursor-pointer"
                             title="Record payment for this student"
                           >
-                            <CreditCard className="w-3.5 h-3.5" />
+                            <CreditCard className="w-3.5 h-3.5 shrink-0" />
                             <span>Pay</span>
                           </button>
                         )}
                         {s.outstanding_balance > 0 && (
                           <button
                             onClick={() => openNoticeLetter(s.id)}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-slate-700 transition hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 cursor-pointer"
+                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-100 px-2.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-slate-700 transition hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 cursor-pointer"
                             title="Generate payment notice letter"
                             aria-label={`Generate payment notice for ${s.full_name}`}
                           >
@@ -461,7 +453,7 @@ export default function Collections() {
                           <button
                             onClick={() => handleArchiveStudent(s)}
                             disabled={archivingId === s.id}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-rose-700 transition hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/60 cursor-pointer disabled:opacity-50"
+                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-rose-50 px-2.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-rose-700 transition hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/60 cursor-pointer disabled:opacity-50"
                             title="Archive student (records are preserved)"
                             aria-label={`Archive ${s.full_name}`}
                           >
@@ -469,14 +461,6 @@ export default function Collections() {
                             <span>Archive</span>
                           </button>
                         )}
-                        <button
-                          onClick={() => navigate(`/collections/${s.id}`)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-brand-600 dark:hover:bg-slate-700 cursor-pointer"
-                          title="View student profile"
-                          aria-label={`View profile for ${s.full_name}`}
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
                       </div>
                     </td>
                   </tr>
@@ -492,7 +476,7 @@ export default function Collections() {
           </table>
         </div>
 
-        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-700/60">
+        <div className="lg:hidden divide-y divide-slate-100 dark:divide-slate-700/60">
           {loading ? (
             <div className="py-10 text-center text-xs text-slate-400 font-cinzel">Loading students...</div>
           ) : students.length > 0 ? (
@@ -652,6 +636,7 @@ export default function Collections() {
                     setPayFeeType(newType);
                     setPayAmount(suggestedFeeAmount(selectedStudentForPay, newType));
                     setConfirmPayAmount('');
+                    setIsCustomPayAmount(false);
                   }}
                   className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-800 dark:text-white outline-none"
                 >
@@ -664,32 +649,23 @@ export default function Collections() {
               </div>
 
               <div className="space-y-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="pay-amount">
-                    Amount to Collect (₱)
-                  </label>
-                  <input id="pay-amount"
-                    type="number"
-                    step="0.01"
-                    required
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-lg font-mono font-bold text-slate-800 dark:text-white outline-none"
-                  />
-                </div>
-                <DoubleVerifyField
-                  id="confirm-quick-pay-amount"
-                  name="confirm_amount"
-                  label="Re-enter Amount (₱) (Double Verification)"
-                  type="number"
-                  step="0.01"
-                  numeric
-                  expectedValue={payAmount}
-                  confirmValue={confirmPayAmount}
-                  onChange={setConfirmPayAmount}
-                  placeholder="Re-enter exact peso amount"
-                  required
+                <PresetAmountVerifyField
+                  id="pay-amount"
+                  confirmId="confirm-quick-pay-amount"
+                  amount={payAmount}
+                  onAmountChange={setPayAmount}
+                  confirmAmount={confirmPayAmount}
+                  onConfirmAmountChange={setConfirmPayAmount}
+                  isCustomAmount={isCustomPayAmount}
+                  onToggleCustomAmount={(nextCustom) => {
+                    setIsCustomPayAmount(nextCustom);
+                    setConfirmPayAmount('');
+                    if (!nextCustom) {
+                      setPayAmount(suggestedFeeAmount(selectedStudentForPay, payFeeType));
+                    }
+                  }}
+                  presetAmount={suggestedFeeAmount(selectedStudentForPay, payFeeType)}
+                  presetLabel={`Auto-set from ${selectedStudentForPay.grade_level} ${payFeeType} monthly / remaining balance`}
                 />
 
                 {(() => {

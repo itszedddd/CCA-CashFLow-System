@@ -13,8 +13,7 @@ FREE_CHAT_MODELS = [
     {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest Free)"},
     {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Balanced Free)"},
     {"id": "gemini-3.6-flash", "label": "Gemini 3.6 Flash (Smart Free)"},
-    {"id": "gemini-3.7-flash", "label": "Gemini 3.7 Flash (Detailed Free)"},
-    {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash (Latest Free)"},
+    {"id": "gemini-flash-lite-latest", "label": "Gemini Flash-Lite Latest (Free)"},
     {"id": "gemma-4-26b-a4b-it", "label": "Gemma 4 26B IT (Open Free)"},
 ]
 FREE_CHAT_MODEL_IDS = {m["id"] for m in FREE_CHAT_MODELS}
@@ -149,6 +148,7 @@ def _call_interactions_text(api_key, model_name, system_instruction, prompt, max
         "generation_config": {
             "max_output_tokens": max_output_tokens,
             "temperature": 0.7,
+            "thinking_level": "minimal",
         },
     }
     request = urllib.request.Request(
@@ -161,7 +161,7 @@ def _call_interactions_text(api_key, model_name, system_instruction, prompt, max
         },
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=12) as response:
+    with urllib.request.urlopen(request, timeout=9) as response:
         payload = json.loads(response.read().decode("utf-8"))
     return _extract_text(payload)
 
@@ -208,43 +208,8 @@ def generate_chat_reply(cache_key, system_instruction, history, message, model=N
     elif not contents:
         return "", "offline-fallback"
 
-    # Try standard multi-turn generateContent first across chosen + fallback free models
     for model_name in candidate_models:
-        if model_name.startswith("gemma"):
-            # Gemma models handle instructions cleanest inline in user context
-            gemma_contents = list(contents)
-            first_text = gemma_contents[0]["parts"][0]["text"]
-            gemma_contents[0] = {
-                "role": "user",
-                "parts": [{"text": f"[Context & Role Instructions]\n{system_instruction}\n\n[User Message]\n{first_text}"}],
-            }
-            body = {
-                "contents": gemma_contents,
-                "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0.7},
-            }
-        else:
-            body = {
-                "systemInstruction": {"parts": [{"text": str(system_instruction or "")}]},
-                "contents": contents,
-                "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0.7},
-            }
-
-        request = urllib.request.Request(
-            GENERATE_CONTENT_URL.format(model=model_name),
-            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=12) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-            text = _extract_generate_content_text(payload)
-            if text:
-                return text, model_name
-        except Exception as exc:
-            detail = str(exc)[:220]
-            print(f"[gemini-chat-gc] {model_name}: {type(exc).__name__}: {detail}")
-
+        # Gemini Flash models run fastest (~0.9s) via interactions with minimal thinking
         if not model_name.startswith("gemma"):
             try:
                 ix_prompt = (
@@ -264,5 +229,43 @@ def generate_chat_reply(cache_key, system_instruction, history, message, model=N
             except Exception as exc:
                 detail = str(exc)[:220]
                 print(f"[gemini-chat-ix] {model_name}: {type(exc).__name__}: {detail}")
+
+        # Secondary / Gemma path: standard multi-turn generateContent
+        if model_name.startswith("gemma"):
+            gemma_contents = list(contents)
+            first_text = gemma_contents[0]["parts"][0]["text"]
+            gemma_contents[0] = {
+                "role": "user",
+                "parts": [{"text": f"[Context & Role Instructions]\n{system_instruction}\n\n[User Message]\n{first_text}"}],
+            }
+            body = {
+                "contents": gemma_contents,
+                "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0.7},
+            }
+        else:
+            cfg = {"maxOutputTokens": max_output_tokens, "temperature": 0.7}
+            if model_name in ("gemini-3.5-flash", "gemini-3.6-flash"):
+                cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            body = {
+                "systemInstruction": {"parts": [{"text": str(system_instruction or "")}]},
+                "contents": contents,
+                "generationConfig": cfg,
+            }
+
+        request = urllib.request.Request(
+            GENERATE_CONTENT_URL.format(model=model_name),
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=9) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            text = _extract_generate_content_text(payload)
+            if text:
+                return text, model_name
+        except Exception as exc:
+            detail = str(exc)[:220]
+            print(f"[gemini-chat-gc] {model_name}: {type(exc).__name__}: {detail}")
 
     return "", "offline-fallback"

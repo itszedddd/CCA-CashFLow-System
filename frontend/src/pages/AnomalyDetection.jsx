@@ -634,16 +634,31 @@ export default function AnomalyDetection() {
                       )}
                     </td>
 
-                    <td className="py-3 px-4 max-w-[240px]">
+                    <td className="py-3 px-4 max-w-[220px]">
                       {tx.recommendations?.[0] ? (
-                        <div className={`px-2.5 py-1.5 rounded-lg text-[11px] leading-snug border ${
-                          tx.anomaly_status === 'Verified_Cleared'
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                            : tx.anomaly_level === 'High' || tx.anomaly_level === 'Medium'
-                            ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-medium'
-                            : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                        }`}>
-                          {tx.recommendations[0]}
+                        <div className="flex items-center gap-1.5" title={tx.recommendations[0]}>
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              tx.anomaly_status === 'Verified_Cleared'
+                                ? 'bg-emerald-500'
+                                : tx.anomaly_level === 'High'
+                                ? 'bg-rose-500'
+                                : tx.anomaly_level === 'Medium'
+                                ? 'bg-amber-500'
+                                : 'bg-slate-400'
+                            }`}
+                          />
+                          <span
+                            className={`text-[11px] truncate ${
+                              tx.anomaly_status === 'Verified_Cleared'
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : tx.anomaly_level === 'High' || tx.anomaly_level === 'Medium'
+                                ? 'text-amber-800 dark:text-amber-300 font-medium'
+                                : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {tx.recommendations[0]}
+                          </span>
                         </div>
                       ) : (
                         <span className="text-[11px] text-slate-400">No action required</span>

@@ -15,11 +15,18 @@ import YearlyRecordModal from '../components/YearlyRecordModal';
 import Modal from '../components/Modal';
 import {
   DoubleVerifyField,
+  PresetAmountVerifyField,
   PaymentDoubleCheckReview,
   findFirstMismatch,
   isAmountVerified,
 } from '../components/DoubleVerifyInput';
-import { formatPeso, formatPHDateTime, resolveSection, getGradeFeeBenchmarks } from '../utils/schoolData';
+import {
+  formatPeso,
+  formatPHDateTime,
+  resolveSection,
+  getGradeFeeBenchmarks,
+  suggestedFeeAmount,
+} from '../utils/schoolData';
 
 const CATEGORY_ICONS = {
   'Tuition Fee': GraduationCap,
@@ -63,6 +70,8 @@ export default function StudentProfile() {
   const [feeType, setFeeType] = useState('Tuition Fee');
   const [paymentAmount, setPaymentAmount] = useState('');
   const [confirmPaymentAmount, setConfirmPaymentAmount] = useState('');
+  const [isCustomAmount, setIsCustomAmount] = useState(false);
+  const [presetAmount, setPresetAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('Cash');
   const [refNumber, setRefNumber] = useState('');
   const [confirmRefNumber, setConfirmRefNumber] = useState('');
@@ -118,17 +127,17 @@ export default function StudentProfile() {
   };
 
   const openPaymentModalForCategory = (catName, remainingBal) => {
+    const computedPreset = suggestedFeeAmount(student, catName);
+    const resolvedAmount = Number(computedPreset) > 0
+      ? computedPreset
+      : (remainingBal > 0 ? Number(remainingBal).toFixed(2) : '0.00');
     setOrNumber('');
     setConfirmOrNumber('');
     setFeeType(catName);
-    if (catName === 'Tuition Fee') {
-      setPaymentAmount('1906.00');
-    } else if (catName === 'Energy Fee') {
-      setPaymentAmount('300.00');
-    } else {
-      setPaymentAmount(remainingBal > 0 ? remainingBal.toFixed(2) : '');
-    }
+    setPresetAmount(resolvedAmount);
+    setPaymentAmount(resolvedAmount);
     setConfirmPaymentAmount('');
+    setIsCustomAmount(false);
     setRemarks('');
     setRefNumber('');
     setConfirmRefNumber('');
@@ -138,8 +147,11 @@ export default function StudentProfile() {
 
   const handleApplyAiRecommendation = (nextAction) => {
     if (!nextAction) return;
+    const aiFixed = Number(nextAction.amount).toFixed(2);
     openPaymentModalForCategory(nextAction.fee_type, nextAction.amount);
-    setPaymentAmount(Number(nextAction.amount).toFixed(2));
+    setPresetAmount(aiFixed);
+    setPaymentAmount(aiFixed);
+    setIsCustomAmount(false);
     setRemarks(`AI Decision: ${student?.ai_payment_plan?.autonomous_decision?.strategy_title || 'Optimized Settlement'}`);
   };
 
@@ -168,8 +180,8 @@ export default function StudentProfile() {
       addToast('Please enter a valid payment amount', 'error');
       return;
     }
-    if (!isAmountVerified(paymentAmount, confirmPaymentAmount)) {
-      addToast('Entered Amount and Confirm Amount do not match. Check every digit.', 'error');
+    if (isCustomAmount && !isAmountVerified(paymentAmount, confirmPaymentAmount)) {
+      addToast('Entered Custom Amount and Confirm Amount do not match. Check every digit.', 'error');
       return;
     }
     if (refNumber.trim()) {
@@ -898,36 +910,11 @@ export default function StudentProfile() {
                   onChange={(e) => {
                     const newType = e.target.value;
                     setFeeType(newType);
-                    const sched = student?.fee_schedules?.find(
-                      (fs) => (fs.category_name || '').toLowerCase() === (newType || '').toLowerCase()
-                    );
-                    const bal = sched ? Math.max(0, (sched.total_due || 0) - (sched.total_paid || 0)) : 0;
-                    const gradeBenchmarks = getGradeFeeBenchmarks(student?.grade_level);
-                    const matchedBenchmark = gradeBenchmarks.find(
-                      (b) => b.category_name.toLowerCase() === newType.toLowerCase()
-                    );
-                    if (bal > 0) {
-                      if (newType === 'Tuition Fee') {
-                        const monthly = matchedBenchmark?.monthly || 1801;
-                        setPaymentAmount(bal < monthly ? bal.toFixed(2) : monthly.toFixed(2));
-                      } else if (newType === 'Energy Fee') {
-                        const monthly = matchedBenchmark?.monthly || 300;
-                        setPaymentAmount(bal < monthly ? bal.toFixed(2) : monthly.toFixed(2));
-                      } else {
-                        setPaymentAmount(bal.toFixed(2));
-                      }
-                    } else if (matchedBenchmark) {
-                      if (newType === 'Tuition Fee') {
-                        setPaymentAmount((matchedBenchmark.monthly || 1801).toFixed(2));
-                      } else if (newType === 'Energy Fee') {
-                        setPaymentAmount((matchedBenchmark.monthly || 300).toFixed(2));
-                      } else {
-                        setPaymentAmount(matchedBenchmark.total_due.toFixed(2));
-                      }
-                    } else {
-                      setPaymentAmount('0.00');
-                    }
+                    const nextPreset = suggestedFeeAmount(student, newType);
+                    setPresetAmount(nextPreset);
+                    setPaymentAmount(nextPreset);
                     setConfirmPaymentAmount('');
+                    setIsCustomAmount(false);
                   }}
                   className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
                 >
@@ -943,32 +930,23 @@ export default function StudentProfile() {
               </div>
 
               <div className="space-y-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 dark:text-slate-300 uppercase tracking-widest block mb-1.5 font-cinzel" htmlFor="payment-amount">
-                    Amount to Collect (₱)
-                  </label>
-                  <input id="payment-amount"
-                    type="number"
-                    step="0.01"
-                    required
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-lg font-mono font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                </div>
-                <DoubleVerifyField
-                  id="confirm-profile-payment-amount"
-                  name="confirm_payment_amount"
-                  label="Re-enter Amount (₱) (Double Verification)"
-                  type="number"
-                  step="0.01"
-                  numeric
-                  expectedValue={paymentAmount}
-                  confirmValue={confirmPaymentAmount}
-                  onChange={setConfirmPaymentAmount}
-                  placeholder="Re-enter exact peso amount"
-                  required
+                <PresetAmountVerifyField
+                  id="payment-amount"
+                  confirmId="confirm-profile-payment-amount"
+                  amount={paymentAmount}
+                  onAmountChange={setPaymentAmount}
+                  confirmAmount={confirmPaymentAmount}
+                  onConfirmAmountChange={setConfirmPaymentAmount}
+                  isCustomAmount={isCustomAmount}
+                  onToggleCustomAmount={(nextCustom) => {
+                    setIsCustomAmount(nextCustom);
+                    setConfirmPaymentAmount('');
+                    if (!nextCustom) {
+                      setPaymentAmount(presetAmount || suggestedFeeAmount(student, feeType));
+                    }
+                  }}
+                  presetAmount={presetAmount || suggestedFeeAmount(student, feeType)}
+                  presetLabel={`Auto-set from ${student?.grade_level || ''} ${feeType} monthly / remaining balance`}
                 />
 
                 {(() => {

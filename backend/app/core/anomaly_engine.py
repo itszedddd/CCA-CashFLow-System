@@ -1904,10 +1904,11 @@ def answer_parent_ai_chat(
         chat_facts = {
             "school": {
                 "name": "Calvary Christian Academy (CCA)",
-                "office": "School Finance Office / Cashier's Window",
-                "campus": "City of San Jose del Monte, Bulacan",
+                "office": "Office of the Cashier / School Finance Office",
+                "address": "BLK 1 LOT 9-10, Sarmiento Townville, Poblacion I, CSJDM, Bulacan 3023",
+                "contact": "Mobile: 0956 150 4946 | Tel: (044) 305 6166",
                 "accepted_channels_currently_recorded": "Cash (at Cashier's Counter / Brown Envelope) and Check",
-                "online_payment_note": "Online transfers/bank deposits are not directly automated in the portal yet; parents should check directly with the Finance Office on campus during school hours before sending funds digitally.",
+                "online_payment_note": "Online transfers/bank deposits are not automated inside the portal yet; please contact the Finance Office first before sending funds digitally.",
             },
             "student_name": student.full_name,
             "lrn": student.student_id,

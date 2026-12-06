@@ -199,3 +199,16 @@ export function splitStudentFullName(fullName = '') {
     middle_name: words[words.length - 2],
   };
 }
+
+export function suggestedFeeAmount(student, feeType) {
+  const schedule = (student?.fee_schedules || []).find(
+    (fs) => (fs.category_name || '').toLowerCase() === String(feeType || '').toLowerCase()
+  );
+  const balance = schedule ? Math.max(0, (schedule.total_due || 0) - (schedule.total_paid || 0)) : 0;
+  if (!balance) return '0.00';
+  const benchmark = getGradeFeeBenchmarks(student?.grade_level).find(
+    (fee) => fee.category_name.toLowerCase() === String(feeType || '').toLowerCase()
+  );
+  const monthly = benchmark?.monthly || 0;
+  return (monthly && balance >= monthly ? monthly : balance).toFixed(2);
+}
