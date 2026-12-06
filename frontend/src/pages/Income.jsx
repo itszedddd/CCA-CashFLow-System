@@ -367,12 +367,12 @@ export default function Collections() {
             <thead>
               <tr className="bg-slate-50/90 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700 text-slate-500 text-[10px] uppercase font-cinzel font-bold">
                 <th scope="col" className="text-left py-3.5 px-3 w-[18%]">Student &amp; Grade</th>
-                <th scope="col" className="text-left py-3.5 px-2.5 w-[13%]">Student LRN</th>
+                <th scope="col" className="text-left py-3.5 px-2.5 w-[12%]">Student LRN</th>
                 <th scope="col" className="text-left py-3.5 px-2.5 w-[13%]">Parent / Guardian</th>
                 <th scope="col" className="text-right py-3.5 px-2.5 w-[13%]">Paid / Assessed</th>
                 <th scope="col" className="text-right py-3.5 px-2.5 w-[10%]">Balance</th>
-                <th scope="col" className="text-center py-3.5 px-2 w-[11%]">Status</th>
-                <th scope="col" className="text-right py-3.5 px-3 w-[23%]">Actions</th>
+                <th scope="col" className="text-center py-3.5 px-2 w-[10%]">Status</th>
+                <th scope="col" className="text-right py-3.5 px-3 w-[24%]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
@@ -449,22 +449,24 @@ export default function Collections() {
                         {s.outstanding_balance > 0 && (
                           <button
                             onClick={() => openNoticeLetter(s.id)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 text-rose-700 transition hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/60 cursor-pointer"
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-slate-700 transition hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 cursor-pointer"
                             title="Generate payment notice letter"
                             aria-label={`Generate payment notice for ${s.full_name}`}
                           >
-                            <FileText className="w-4 h-4" />
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span>Notice</span>
                           </button>
                         )}
                         {!isAdmin && (
                           <button
                             onClick={() => handleArchiveStudent(s)}
                             disabled={archivingId === s.id}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600 transition hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 cursor-pointer disabled:opacity-50"
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-rose-700 transition hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/60 cursor-pointer disabled:opacity-50"
                             title="Archive student (records are preserved)"
                             aria-label={`Archive ${s.full_name}`}
                           >
-                            <Archive className="w-4 h-4" />
+                            <Archive className="w-3.5 h-3.5 shrink-0" />
+                            <span>Archive</span>
                           </button>
                         )}
                         <button
@@ -536,17 +538,19 @@ export default function Collections() {
                     {s.outstanding_balance > 0 && (
                       <button
                         onClick={() => openNoticeLetter(s.id)}
-                        className="inline-flex min-h-9 items-center rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] font-bold uppercase font-cinzel text-rose-700 cursor-pointer"
+                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-[10px] font-bold uppercase font-cinzel text-slate-700 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-200 cursor-pointer"
                       >
-                        Notice
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span>Notice</span>
                       </button>
                     )}
                     <button
                       onClick={() => handleArchiveStudent(s)}
                       disabled={archivingId === s.id}
-                      className="inline-flex min-h-9 items-center rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-[10px] font-bold uppercase font-cinzel text-slate-600 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] font-bold uppercase font-cinzel text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300 cursor-pointer disabled:opacity-50"
                     >
-                      Archive
+                      <Archive className="w-3.5 h-3.5 shrink-0" />
+                      <span>Archive</span>
                     </button>
                   </div>
                 </div>

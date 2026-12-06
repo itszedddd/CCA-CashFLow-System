@@ -322,7 +322,7 @@ export default function StudentProfile() {
             className="px-3.5 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-sm cursor-pointer"
             title="Generate official payment notice letter for parents"
           >
-            <FileText className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
+            <FileText className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
             <span>Notice Letter</span>
           </button>
           {!isAdmin && (
@@ -332,13 +332,13 @@ export default function StudentProfile() {
               className={`px-3.5 py-2.5 border rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-sm cursor-pointer disabled:opacity-50 ${
                 student.is_archived
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60'
+                  : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60'
               }`}
               title={student.is_archived ? 'Restore student to active collections' : 'Archive student (records are preserved)'}
             >
               {student.is_archived
                 ? <RotateCcw className="w-4 h-4 text-emerald-600 shrink-0" />
-                : <Archive className="w-4 h-4 text-slate-500 shrink-0" />}
+                : <Archive className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />}
               <span>{student.is_archived ? 'Restore Student' : 'Archive Student'}</span>
             </button>
           )}
