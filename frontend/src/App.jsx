@@ -32,17 +32,20 @@ function RouteFallback() {
 
 function AppLayout({ user, onLogout, isDarkMode, setIsDarkMode, isAccessibleMode, setIsAccessibleMode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingNotifs, setPendingNotifs] = useState([]);
   const location = useLocation();
 
-  const isParent = user?.role === 'Parent';
-  const isAdmin = (user?.role || '').toLowerCase() === 'admin';
+  const role = (user?.role || '').toLowerCase();
+  const isParent = role === 'parent';
+  const isSuperAdmin = role === 'superadmin';
+  const isAdmin = role === 'admin';
+  const isRegistrar = role === 'registrar';
 
   const getPageTitle = (pathname) => {
     if (pathname.startsWith('/collections/')) return 'Student Profile & Payment Records';
     switch (pathname) {
       case '/':
-        return isParent ? 'Child Payment Account' : 'Collections & Financial Overview';
+        return isParent ? 'Child Payment Account' : isAdmin ? 'School Revenue & Owner Overview' : 'Collections & Financial Overview';
       case '/income':
       case '/collections':
         return 'Student Collections & Profiles';
@@ -55,11 +58,13 @@ function AppLayout({ user, onLogout, isDarkMode, setIsDarkMode, isAccessibleMode
       case '/anomaly':
         return 'ML Anomaly Detection';
       case '/admin/users':
-        return 'Admin User Account Management';
+        return 'SuperAdmin Account & Password Management';
       case '/admin/students':
-        return 'Student Accounts & CSV Registry';
+        return 'SuperAdmin Student Accounts & LRN Registry';
+      case '/registrar/students':
+        return 'Registrar Student Roster & CSV Import';
       case '/reports':
-        return 'Financial Statements & Reports';
+        return 'Financial Statements & Revenue Reports';
       case '/audit-log':
         return 'System Audit Trail';
       default:
@@ -67,21 +72,27 @@ function AppLayout({ user, onLogout, isDarkMode, setIsDarkMode, isAccessibleMode
     }
   };
 
-  const fetchPendingCount = async () => {
+  const fetchPendingNotifications = async () => {
+    if (!isParent) {
+      setPendingNotifs([]);
+      return;
+    }
     try {
       const res = await api.get('/notifications/');
       if (Array.isArray(res.data)) {
-        setPendingCount(res.data.length);
+        setPendingNotifs(res.data.filter((n) => !n.is_read));
       }
     } catch {
     }
   };
 
   useEffect(() => {
-    fetchPendingCount();
-    const interval = setInterval(fetchPendingCount, 45000);
+    fetchPendingNotifications();
+    const interval = setInterval(fetchPendingNotifications, 45000);
     return () => clearInterval(interval);
-  }, [location.pathname]);
+  }, [location.pathname, isParent]);
+
+  const pendingCount = isParent ? pendingNotifs.length : 0;
 
   const activeTitle = getPageTitle(location.pathname);
 
@@ -106,6 +117,8 @@ function AppLayout({ user, onLogout, isDarkMode, setIsDarkMode, isAccessibleMode
           onMenuToggle={() => setSidebarOpen((p) => !p)}
           user={user}
           pendingCount={pendingCount}
+          pendingNotifs={pendingNotifs}
+          onRefreshNotifications={fetchPendingNotifications}
         />
 
         <main id="main-content" tabIndex={-1} className="flex-1 overflow-x-clip print:overflow-visible bg-slate-50 dark:bg-slate-900 p-3 sm:p-4 lg:p-6 transition-colors duration-300 outline-none">
@@ -119,39 +132,39 @@ function AppLayout({ user, onLogout, isDarkMode, setIsDarkMode, isAccessibleMode
                   <Route path="/notifications" element={<Notifications />} />
                   <Route path="*" element={<Navigate to="/parent" replace />} />
                 </>
+              ) : isSuperAdmin ? (
+                <>
+                  <Route path="/" element={<Navigate to="/admin/users" replace />} />
+                  <Route path="/admin/users" element={<AdminUsers currentUser={user} />} />
+                  <Route path="/admin/students" element={<AdminStudents mode="superadmin" />} />
+                  <Route path="*" element={<Navigate to="/admin/users" replace />} />
+                </>
+              ) : isRegistrar ? (
+                <>
+                  <Route path="/" element={<Navigate to="/registrar/students" replace />} />
+                  <Route path="/registrar/students" element={<AdminStudents mode="registrar" />} />
+                  <Route path="*" element={<Navigate to="/registrar/students" replace />} />
+                </>
+              ) : isAdmin ? (
+                <>
+                  <Route path="/" element={<Dashboard />} />
+                  <Route path="/reports" element={<Reports />} />
+                  <Route path="/audit-log" element={<AuditLog />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </>
               ) : (
                 <>
-                  <Route path="/" element={isAdmin ? <Navigate to="/admin/users" replace /> : <Dashboard />} />
-                  <Route path="/income" element={isAdmin ? <Navigate to="/admin/users" replace /> : <Income />} />
-                  <Route path="/collections" element={isAdmin ? <Navigate to="/admin/users" replace /> : <Income />} />
-                  <Route path="/collections/:id" element={isAdmin ? <Navigate to="/admin/users" replace /> : <StudentProfile />} />
-                  <Route path="/archive" element={isAdmin ? <Navigate to="/admin/users" replace /> : <ArchivedStudents />} />
-                  <Route
-                    path="/admin/users"
-                    element={
-                      isAdmin ? (
-                        <AdminUsers currentUser={user} />
-                      ) : (
-                        <Navigate to="/" replace />
-                      )
-                    }
-                  />
-                  <Route
-                    path="/admin/students"
-                    element={
-                      isAdmin ? (
-                        <AdminStudents />
-                      ) : (
-                        <Navigate to="/" replace />
-                      )
-                    }
-                  />
-                  <Route path="/notifications" element={isAdmin ? <Navigate to="/admin/users" replace /> : <Notifications />} />
-                  <Route path="/parent" element={isAdmin ? <Navigate to="/admin/users" replace /> : <ParentPortal user={user} />} />
-                  <Route path="/anomaly" element={isAdmin ? <Navigate to="/admin/users" replace /> : <AnomalyDetection />} />
-                  <Route path="/reports" element={isAdmin ? <Navigate to="/admin/users" replace /> : <Reports />} />
-                  <Route path="/audit-log" element={isAdmin ? <Navigate to="/admin/users" replace /> : <AuditLog />} />
-                  <Route path="*" element={<Navigate to={isAdmin ? '/admin/users' : '/'} replace />} />
+                  <Route path="/" element={<Dashboard />} />
+                  <Route path="/income" element={<Income />} />
+                  <Route path="/collections" element={<Income />} />
+                  <Route path="/collections/:id" element={<StudentProfile />} />
+                  <Route path="/archive" element={<ArchivedStudents />} />
+                  <Route path="/notifications" element={<Notifications />} />
+                  <Route path="/parent" element={<ParentPortal user={user} />} />
+                  <Route path="/anomaly" element={<AnomalyDetection />} />
+                  <Route path="/reports" element={<Reports />} />
+                  <Route path="/audit-log" element={<AuditLog />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
                 </>
               )}
               </Routes>

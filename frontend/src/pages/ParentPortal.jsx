@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   ShieldCheck, AlertCircle, Bell, GraduationCap, BookOpen, Zap,
-  Sparkles, FileText, Eye, KeyRound, Lock
+  Sparkles, FileText, Eye, KeyRound, Lock, Bot, Send, Target, Clock
 } from 'lucide-react';
 import api from '../api';
 import { useToast } from '../components/Toast';
@@ -32,6 +32,11 @@ export default function ParentPortal({ user }) {
   const [savingPw, setSavingPw] = useState(false);
   const [pwChanged, setPwChanged] = useState(Boolean(user?.password_changed));
 
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatInput, setChatInput] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const chatEndRef = useRef(null);
+
   useEffect(() => {
     fetchParentData();
   }, [user]);
@@ -56,6 +61,14 @@ export default function ParentPortal({ user }) {
       setStudent(stuData);
       if (stuData) {
         setPwChanged(Boolean(stuData.password_changed || user?.password_changed));
+        setChatMessages([
+          {
+            role: 'assistant',
+            text:
+              stuData.ai_payment_plan?.autonomous_decision?.verdict_narrative ||
+              `Hello, ask me anything about ${stuData.full_name}'s fee balance, payment schedule, or receipts.`,
+          },
+        ]);
         try {
           const notifRes = await api.get(`/notifications/?student_id=${stuData.id}`);
           const cleanAnnouncements = (notifRes.data || []).filter(
@@ -78,6 +91,32 @@ export default function ParentPortal({ user }) {
       setYearlyRecordData(res.data);
     } catch {
       addToast('Failed to load yearly payment record', 'error');
+    }
+  };
+
+  const handleSendChat = async (questionText) => {
+    const trimmed = (questionText ?? chatInput).trim();
+    if (!trimmed || !student || chatLoading) return;
+
+    const nextHistory = [...chatMessages, { role: 'user', text: trimmed }];
+    setChatMessages(nextHistory);
+    setChatInput('');
+    setChatLoading(true);
+
+    try {
+      const res = await api.post(`/students/${student.id}/ai-chat`, {
+        message: trimmed,
+        history: nextHistory.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+      });
+      setChatMessages((prev) => [...prev, { role: 'assistant', text: res.data.reply }]);
+      setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
+    } catch {
+      setChatMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: 'Unable to reach the assistant right now. Please try again.' },
+      ]);
+    } finally {
+      setChatLoading(false);
     }
   };
 
@@ -141,7 +180,7 @@ export default function ParentPortal({ user }) {
           <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
             <KeyRound className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold uppercase font-cinzel text-[11px]">Using Admin-Issued LRN Password</p>
+              <p className="font-bold uppercase font-cinzel text-[11px]">Using System-Issued LRN Password</p>
               <p className="text-[11px] opacity-90 mt-0.5">
                 For security, you may set your own private Parent Portal password anytime.
               </p>
@@ -156,7 +195,7 @@ export default function ParentPortal({ user }) {
         </div>
       )}
 
-      <div className="bg-gradient-to-br from-[#022868] to-brand-900 rounded-3xl p-5 sm:p-8 text-white shadow-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+      <div className="bg-[#022868] rounded-3xl p-5 sm:p-8 text-white shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
         <div className="min-w-0">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 text-brand-100 border border-white/20 mb-3 font-cinzel">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -286,6 +325,172 @@ export default function ParentPortal({ user }) {
               </div>
             );
           })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {student.ai_payment_plan && (
+          <div className="bg-white dark:bg-slate-800 rounded-3xl p-5 sm:p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold uppercase font-cinzel tracking-wider text-slate-800 dark:text-white">
+                    AI Payment Suggestions &amp; Settlement Plan
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {student.ai_payment_plan.autonomous_decision?.strategy_title || 'Tailored Schedule'}
+                  </p>
+                </div>
+              </div>
+              {student.ai_payment_plan.predicted_clearance_date && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300 border border-brand-200 dark:border-brand-800 shrink-0">
+                  <Clock className="w-3 h-3" />
+                  {student.ai_payment_plan.predicted_clearance_date}
+                </span>
+              )}
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border-2 border-amber-300 dark:border-amber-700/80 text-xs text-slate-800 dark:text-amber-100 leading-relaxed font-medium">
+              {student.ai_payment_plan.autonomous_decision?.verdict_narrative}
+            </div>
+
+            {student.ai_payment_plan.settlement_steps?.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider font-cinzel text-slate-400 flex items-center gap-1.5">
+                  <Target className="w-3.5 h-3.5 text-brand-600 dark:text-brand-300" />
+                  Suggested Priority Steps
+                </p>
+                {student.ai_payment_plan.settlement_steps.map((step) => (
+                  <div
+                    key={step.step}
+                    className={`flex items-start gap-3 p-3 rounded-xl border text-xs ${
+                      step.is_immediate
+                        ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800'
+                        : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <span className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-bold text-[11px] shrink-0 ${
+                      step.is_immediate
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}>
+                      {step.step}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-bold text-slate-900 dark:text-white">{step.category}</span>
+                        <span className="font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                          {formatPeso(step.amount)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{step.rationale}</p>
+                      <p className="text-[10px] font-semibold text-slate-400 mt-0.5">Window: {step.timeline}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {student.ai_payment_plan.dynamic_recommendation && (
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 pt-2 border-t border-slate-100 dark:border-slate-700">
+                <strong className="text-brand-700 dark:text-brand-300">Note:</strong> {student.ai_payment_plan.dynamic_recommendation}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="bg-white dark:bg-slate-800 rounded-3xl p-5 sm:p-6 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-700">
+              <div className="p-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800">
+                <Bot className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs font-bold uppercase font-cinzel tracking-wider text-slate-800 dark:text-white">
+                  AI Student &amp; Parent Financial Assistant
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Ask about remaining balances, what to pay next, OR receipts, or deadlines
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 mt-3">
+              {[
+                'What should I pay next?',
+                'Break down my remaining balance',
+                'Show my latest receipts',
+                'Any upcoming fee deadlines?',
+              ].map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  onClick={() => handleSendChat(prompt)}
+                  disabled={chatLoading}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-brand-50 dark:bg-slate-700/70 dark:hover:bg-brand-950/50 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 text-[11px] font-medium transition cursor-pointer disabled:opacity-50"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 h-56 overflow-y-auto space-y-2.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700">
+              {chatMessages.map((msg, idx) => (
+                <div
+                  key={idx}
+                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                >
+                  <div
+                    className={`max-w-[85%] px-3.5 py-2.5 rounded-2xl text-xs whitespace-pre-line leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-brand-700 text-white'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {msg.text}
+                  </div>
+                </div>
+              ))}
+              {chatLoading && (
+                <div className="flex justify-start">
+                  <div className="px-3.5 py-2 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-400">
+                    Checking your student ledger...
+                  </div>
+                </div>
+              )}
+              <div ref={chatEndRef} />
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSendChat();
+            }}
+            className="flex items-center gap-2"
+          >
+            <input
+              type="text"
+              name="aiChatQuestion"
+              aria-label="Ask the student payment assistant"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Ask about balance, tuition plan, or receipts..."
+              className="flex-1 px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
+            />
+            <button
+              type="submit"
+              disabled={chatLoading || !chatInput.trim()}
+              aria-label="Send message"
+              className="px-4 py-2.5 bg-brand-700 hover:bg-brand-800 text-white rounded-xl text-xs font-bold uppercase font-cinzel inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Ask</span>
+            </button>
+          </form>
         </div>
       </div>
 

@@ -293,6 +293,14 @@ def get_end_of_year_report(
 
     total_flagged = unresolved_flagged + verified_legit + confirmed_errors
 
+    cashier_user = db.query(User).filter(func.lower(User.role) == "cashier", User.is_active == 1).first()
+    if current_user and (current_user.role or "").lower() == "cashier" and current_user.full_name:
+        prepared_by_name = current_user.full_name
+    elif cashier_user and cashier_user.full_name:
+        prepared_by_name = cashier_user.full_name
+    else:
+        prepared_by_name = "School Cashier"
+
     return {
         "school_year": school_year,
         "generated_at": format_ph_timestamp(ph_now().isoformat()),
@@ -340,10 +348,10 @@ def get_end_of_year_report(
             "unresolved_flagged": unresolved_flagged,
         },
         "accountability": {
-            "prepared_by_name": current_user.full_name if current_user and current_user.full_name else "School Cashier",
+            "prepared_by_name": prepared_by_name,
             "prepared_by_role": "Cashier",
             "approved_by_name": "Michelle Jean Gormley",
-            "approved_by_role": "Authorized School Administrator",
+            "approved_by_role": "School Owner / Administrator",
             "date_prepared": ph_now().strftime("%B %d, %Y"),
             "date_reviewed": ph_now().strftime("%B %d, %Y"),
         }

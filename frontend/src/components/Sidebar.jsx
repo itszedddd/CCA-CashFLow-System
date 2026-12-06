@@ -6,7 +6,9 @@ import {
 } from 'lucide-react';
 
 const ROLE_COLORS = {
-  Admin: 'bg-brand-900',
+  SuperAdmin: 'bg-brand-900',
+  Admin: 'bg-amber-600',
+  Registrar: 'bg-sky-600',
   Cashier: 'bg-brand-600',
   Parent: 'bg-brand-500',
   Staff: 'bg-brand-charcoal',
@@ -37,7 +39,9 @@ export default function Sidebar({ user, onLogout, isOpen, onClose }) {
 
   const role = (user?.role || '').toLowerCase();
   const isParent = role === 'parent';
+  const isSuperAdmin = role === 'superadmin';
   const isAdmin = role === 'admin';
+  const isRegistrar = role === 'registrar';
 
   const cashierNavItems = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -49,9 +53,19 @@ export default function Sidebar({ user, onLogout, isOpen, onClose }) {
     { to: '/audit-log', label: 'Audit Trail', icon: ClipboardList },
   ];
 
-  const adminNavItems = [
-    { to: '/admin/users', label: 'User Accounts', icon: ShieldCheck, badge: 'Admin' },
+  const superAdminNavItems = [
+    { to: '/admin/users', label: 'User Accounts', icon: ShieldCheck, badge: 'SuperAdmin' },
     { to: '/admin/students', label: 'Student Accounts', icon: UserCog },
+  ];
+
+  const adminOwnerNavItems = [
+    { to: '/', label: 'Revenue Dashboard', icon: LayoutDashboard, badge: 'Owner' },
+    { to: '/reports', label: 'Financial Reports', icon: FileBarChart },
+    { to: '/audit-log', label: 'Audit Trail', icon: ClipboardList },
+  ];
+
+  const registrarNavItems = [
+    { to: '/registrar/students', label: 'Student Roster & CSV', icon: UserCog, badge: 'Registrar' },
   ];
 
   const parentNavItems = [
@@ -59,7 +73,15 @@ export default function Sidebar({ user, onLogout, isOpen, onClose }) {
     { to: '/notifications', label: 'Fee Announcements', icon: Bell },
   ];
 
-  const navItems = isParent ? parentNavItems : isAdmin ? adminNavItems : cashierNavItems;
+  const navItems = isParent
+    ? parentNavItems
+    : isSuperAdmin
+    ? superAdminNavItems
+    : isAdmin
+    ? adminOwnerNavItems
+    : isRegistrar
+    ? registrarNavItems
+    : cashierNavItems;
 
   const sidebarContent = (
     <div className="flex flex-col h-full w-full bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 transition-colors duration-300">
@@ -94,7 +116,7 @@ export default function Sidebar({ user, onLogout, isOpen, onClose }) {
 
       <nav aria-label="Primary" className="flex-1 min-h-0 py-3 overflow-y-auto font-cinzel sidebar-scroll">
         <div className="px-4 pb-2 text-[10px] font-bold text-slate-400 dark:text-slate-300 uppercase tracking-widest">
-          {isParent ? 'Parent Services' : isAdmin ? 'Administration' : 'Main Navigation'}
+          {isParent ? 'Parent Services' : isSuperAdmin ? 'System SuperAdmin' : isAdmin ? 'School Owner Portal' : isRegistrar ? 'Registrar Office' : 'Main Navigation'}
         </div>
         <ul className="space-y-1 px-2.5">
           {navItems.map((item) => {
@@ -103,7 +125,7 @@ export default function Sidebar({ user, onLogout, isOpen, onClose }) {
               <li key={item.to}>
                 <NavLink
                   to={item.to}
-                  end={item.to === '/' || item.to === '/parent' || item.to === '/archive' || item.to === '/admin/students' || item.to === '/admin/users'}
+                  end={item.to === '/' || item.to === '/parent' || item.to === '/archive' || item.to === '/admin/students' || item.to === '/admin/users' || item.to === '/registrar/students'}
                   onClick={handleLinkClick}
                   className={({ isActive }) =>
                     `w-full flex justify-between items-center px-3 py-2 transition-colors group text-[11px] uppercase tracking-wider font-bold rounded-lg ${
@@ -143,7 +165,7 @@ export default function Sidebar({ user, onLogout, isOpen, onClose }) {
           })}
         </ul>
 
-        {!isParent && !isAdmin && (
+        {!isParent && !isSuperAdmin && (
           <div className="sidebar-secondary mt-6 px-4 pt-4 border-t border-slate-100 dark:border-slate-700">
             <p className="text-[9px] font-bold text-slate-400 dark:text-slate-300 uppercase tracking-widest mb-2 font-cinzel">
               Institutional Fee Scope

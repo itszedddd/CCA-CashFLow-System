@@ -100,21 +100,31 @@ export default function Dashboard() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Link
-            to="/income"
-            className="inline-flex items-center px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition"
-          >
-            <Plus className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-            <span>{isAdmin ? 'View Collections' : 'Manage Collections'}</span>
-          </Link>
-          {!isAdmin && (
+          {isAdmin ? (
             <Link
-              to="/notifications"
+              to="/reports"
               className="inline-flex items-center px-3.5 py-2 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-md transition"
             >
-              <Plus className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-              <span>Post Payment Announcement</span>
+              <BarChart3 className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+              <span>View Financial Reports</span>
             </Link>
+          ) : (
+            <>
+              <Link
+                to="/income"
+                className="inline-flex items-center px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition"
+              >
+                <Plus className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                <span>Manage Collections</span>
+              </Link>
+              <Link
+                to="/notifications"
+                className="inline-flex items-center px-3.5 py-2 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-md transition"
+              >
+                <Plus className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                <span>Post Payment Announcement</span>
+              </Link>
+            </>
           )}
         </div>
       </div>
@@ -332,10 +342,10 @@ export default function Dashboard() {
             </p>
           </div>
           <Link
-            to="/income"
+            to={isAdmin ? '/reports' : '/income'}
             className="text-xs font-bold text-brand-600 dark:text-brand-300 hover:text-brand-800 flex items-center font-cinzel shrink-0"
           >
-            All Collections <ArrowRight className="w-3.5 h-3.5 ml-1" />
+            {isAdmin ? 'Full Financial Reports' : 'All Collections'} <ArrowRight className="w-3.5 h-3.5 ml-1" />
           </Link>
         </div>
 

@@ -154,7 +154,7 @@ export default function AnomalyDetection() {
       case 'High':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping"></span>
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
             Critical ({score})
           </span>
         );
@@ -197,10 +197,7 @@ export default function AnomalyDetection() {
         </div>
 
         <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 self-start md:self-auto shadow-sm">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-          </span>
+          <span className="inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
           <div className="text-left">
             <p className="text-[10px] font-black uppercase font-cinzel tracking-wider leading-none">
               Autonomous AI Active
@@ -209,7 +206,7 @@ export default function AnomalyDetection() {
         </div>
       </div>
 
-      <div className="bg-gradient-to-r from-slate-900 via-brand-950 to-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-md border border-brand-900/40">
+      <div className="bg-brand-900 dark:bg-slate-950 text-white rounded-3xl p-5 sm:p-6 shadow-sm border border-brand-800/60">
         <div className="flex items-center gap-2 mb-3">
           <Sparkles className="w-4 h-4 text-brand-400" />
           <h3 className="text-xs font-bold uppercase tracking-widest font-cinzel text-brand-200">
@@ -402,15 +399,23 @@ export default function AnomalyDetection() {
               </ul>
             </div>
 
-            <div className="p-4 rounded-2xl bg-brand-50/50 dark:bg-brand-950/30 border border-brand-100 dark:border-brand-900/50">
-              <span className="text-[11px] font-bold uppercase tracking-wider font-cinzel text-brand-700 dark:text-brand-300 block mb-2">
-                Cashier Recommended Actions
-              </span>
-              <ul className="space-y-1.5 text-xs text-brand-900 dark:text-brand-200">
+            <div className="p-4 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border-2 border-amber-300 dark:border-amber-700/80 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider font-cinzel text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  Highlighted AI Suggestions &amp; Recommended Actions
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200/80 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 font-cinzel uppercase">
+                  Priority Guide
+                </span>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-800 dark:text-amber-100">
                 {summary.generative_insights.cashier_action_items.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-brand-600 shrink-0 mt-0.5" />
-                    <span>{item}</span>
+                  <li key={idx} className="flex items-start gap-2.5 bg-white/80 dark:bg-slate-900/60 px-3 py-2 rounded-xl border border-amber-200/60 dark:border-amber-800/40">
+                    <span className="w-5 h-5 rounded-md bg-amber-500 text-white font-mono font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                      {idx + 1}
+                    </span>
+                    <span className="font-medium leading-relaxed">{item}</span>
                   </li>
                 ))}
               </ul>
@@ -528,6 +533,7 @@ export default function AnomalyDetection() {
                 <th scope="col" className="py-3 px-4 text-right">Expected Fee</th>
                 <th scope="col" className="py-3 px-4 text-center">Envelope Status</th>
                 <th scope="col" className="py-3 px-4 text-center">3-Level Risk</th>
+                <th scope="col" className="py-3 px-4">AI Suggestion</th>
                 <th scope="col" className="py-3 px-4 text-center">Resolution</th>
                 <th scope="col" className="py-3 px-4 text-center sticky right-0 bg-slate-50 dark:bg-slate-800/95 backdrop-blur-xs z-10 shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.08)]">
                   Actions
@@ -537,14 +543,14 @@ export default function AnomalyDetection() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
               {loading ? (
                 <tr>
-                  <td colSpan="9" className="py-12 text-center text-slate-400">
+                  <td colSpan="10" className="py-12 text-center text-slate-400">
                     <div className="w-6 h-6 border-2 border-brand-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                     Evaluating transactions with ML model...
                   </td>
                 </tr>
               ) : transactions.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="py-12 text-center text-slate-400">
+                  <td colSpan="10" className="py-12 text-center text-slate-400">
                     No transactions found matching criteria.
                   </td>
                 </tr>
@@ -623,6 +629,22 @@ export default function AnomalyDetection() {
                         </span>
                       ) : (
                         getBadgeForLevel(tx.anomaly_level, tx.anomaly_score)
+                      )}
+                    </td>
+
+                    <td className="py-3 px-4 max-w-[240px]">
+                      {tx.recommendations?.[0] ? (
+                        <div className={`px-2.5 py-1.5 rounded-lg text-[11px] leading-snug border ${
+                          tx.anomaly_status === 'Verified_Cleared'
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                            : tx.anomaly_level === 'High' || tx.anomaly_level === 'Medium'
+                            ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-medium'
+                            : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}>
+                          {tx.recommendations[0]}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">No action required</span>
                       )}
                     </td>
 
@@ -785,14 +807,15 @@ export default function AnomalyDetection() {
             </div>
 
             {selectedTx.recommendations && selectedTx.recommendations.length > 0 && (
-              <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider font-cinzel text-brand-600 dark:text-brand-300 block mb-2">
-                  Actionable Cashier Verification Steps
+              <div className="p-4 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border-2 border-amber-300 dark:border-amber-700/80">
+                <span className="text-[11px] font-bold uppercase tracking-wider font-cinzel text-amber-900 dark:text-amber-300 flex items-center gap-1.5 mb-2">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  Highlighted AI Suggestions &amp; Verification Steps
                 </span>
-                <div className="space-y-1.5 p-3 rounded-xl bg-brand-50/40 dark:bg-brand-950/20 border border-brand-100 dark:border-brand-900/40">
+                <div className="space-y-1.5">
                   {selectedTx.recommendations.map((rec, i) => (
-                    <div key={i} className="flex items-start gap-2 text-brand-950 dark:text-brand-200">
-                      <ArrowRight className="w-3.5 h-3.5 text-brand-600 shrink-0 mt-0.5" />
+                    <div key={i} className="flex items-start gap-2 text-amber-950 dark:text-amber-100 font-medium">
+                      <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                       <span>{rec}</span>
                     </div>
                   ))}

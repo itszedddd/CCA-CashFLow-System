@@ -17,6 +17,8 @@ class UserResponse(BaseModel):
     full_name: Optional[str]
     role: str
     is_active: int
+    initial_password: Optional[str] = None
+    password_changed: Optional[int] = 0
     profile_picture: Optional[str] = None
     created_at: Optional[str] = None
 
@@ -26,7 +28,7 @@ class UserResponse(BaseModel):
 class UserCreate(BaseModel):
     username: str
     full_name: str
-    role: str = "Admin"
+    role: str = "Cashier"
     password: str
     is_active: Optional[int] = 1
 
@@ -360,4 +362,9 @@ class RegisterStudentRequest(BaseModel):
     address: Optional[str] = None
     school_year: Optional[str] = "2026-2027"
     parent_password: Optional[str] = "password123"
+
+
+class ParentAiChatRequest(BaseModel):
+    message: str
+    history: Optional[List[Dict[str, str]]] = []
 

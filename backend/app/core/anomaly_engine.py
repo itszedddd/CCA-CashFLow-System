@@ -1825,3 +1825,177 @@ def generate_student_ai_payment_plan(student: Any, db: Optional[Session] = None)
         "dynamic_recommendation": dynamic_rec,
     }
 
+
+def answer_parent_ai_chat(
+    student: Any,
+    message: str,
+    history: Optional[List[Dict[str, str]]] = None,
+    notifications: Optional[List[Any]] = None,
+    db: Optional[Session] = None,
+) -> Dict[str, Any]:
+    """
+    Answers parent/student questions grounded strictly in the student's live
+    fee schedules, AI payment plan, OR history, and targeted announcements.
+    Uses Gemini when enabled and falls back deterministically offline.
+    """
+    plan = generate_student_ai_payment_plan(student, db)
+    schedules = getattr(student, "fee_schedules", []) or []
+    payments = [p for p in (getattr(student, "payments", []) or []) if not getattr(p, "is_voided", 0)]
+    payments.sort(key=lambda p: getattr(p, "date_recorded", "") or "", reverse=True)
+    notifs = notifications or []
+
+    total_due = float(plan.get("total_due", 0.0))
+    total_paid = float(plan.get("total_paid", 0.0))
+    total_outstanding = float(plan.get("total_outstanding", 0.0))
+    first = student_forename(student.full_name)
+
+    schedule_rows = [
+        {
+            "category": fs.category_name,
+            "total_due": round(float(fs.total_due or 0.0), 2),
+            "total_paid": round(float(fs.total_paid or 0.0), 2),
+            "remaining": round(max(0.0, float(fs.total_due or 0.0) - float(fs.total_paid or 0.0)), 2),
+        }
+        for fs in schedules
+    ]
+    recent_receipts = [
+        {
+            "or_number": p.or_number,
+            "fee_type": p.fee_type,
+            "amount": round(float(p.amount or 0.0), 2),
+            "method": p.payment_method,
+            "date": p.date_recorded,
+        }
+        for p in payments[:5]
+    ]
+    notif_rows = [
+        {
+            "title": getattr(n, "title", ""),
+            "fee_type": getattr(n, "fee_type", ""),
+            "amount": round(float(getattr(n, "amount", 0.0) or 0.0), 2),
+            "due_date": getattr(n, "due_date", None),
+        }
+        for n in notifs[:5]
+    ]
+
+    # Build quick actionable suggestions from the AI plan
+    suggestions = []
+    for st in plan.get("settlement_steps", []):
+        suggestions.append(
+            f"Step {st['step']} ({st['timeline']}): Pay {money(st['amount'])} for {st['category']} — {st['rationale']}"
+        )
+    if not suggestions and total_outstanding <= 0:
+        suggestions.append(f"All SY {student.school_year} fees for {first} are cleared. Keep your digital OR copies for reference.")
+    if notif_rows:
+        top_n = notif_rows[0]
+        due_str = f" (due {top_n['due_date']})" if top_n.get("due_date") else ""
+        suggestions.append(f"Announcement: {top_n['title']} — {money(top_n['amount'])}{due_str}.")
+
+    reply_text = ""
+    if gemini_enabled():
+        chat_facts = {
+            "student_name": student.full_name,
+            "lrn": student.student_id,
+            "grade_level": student.grade_level,
+            "school_year": student.school_year,
+            "total_due": money(total_due),
+            "total_paid": money(total_paid),
+            "outstanding_balance": money(total_outstanding),
+            "fee_breakdown": schedule_rows,
+            "recommended_steps": plan.get("settlement_steps", []),
+            "ai_summary": plan.get("autonomous_decision", {}).get("verdict_narrative"),
+            "dynamic_recommendation": plan.get("dynamic_recommendation"),
+            "predicted_clearance": plan.get("predicted_clearance_date"),
+            "recent_receipts": recent_receipts,
+            "targeted_announcements": notif_rows,
+            "recent_chat_history": (history or [])[-6:],
+            "user_question": (message or "").strip()[:500],
+        }
+        generated = gemini_json(
+            cache_key="parent-chat:" + gemini_fingerprint(chat_facts),
+            system_instruction=(
+                "You are the Calvary Christian Academy Parent & Student Financial Assistant. "
+                "Answer the user's question warmly and concisely in plain English using ONLY the supplied student facts. "
+                "Never invent balances, receipts, dates, or school policies. Format all Philippine Peso figures with ₱ and two decimals. "
+                "Include practical next-step suggestions for paying at the School Cashier when helpful."
+            ),
+            prompt=(
+                "Answer this parent/student question using the live account data below:\n"
+                + json.dumps(chat_facts, ensure_ascii=False, indent=2)
+                + "\nReturn JSON with key reply (string, max 120 words)."
+            ),
+            schema={
+                "type": "object",
+                "properties": {"reply": {"type": "string"}},
+                "required": ["reply"],
+            },
+            max_output_tokens=600,
+        )
+        if generated and str(generated.get("reply") or "").strip():
+            reply_text = str(generated["reply"]).strip()[:1000]
+
+    if not reply_text:
+        q = (message or "").strip().lower()
+        open_items = [r for r in schedule_rows if r["remaining"] > 0]
+        if any(k in q for k in ("receipt", "or ", "or#", "history", "paid already", "last payment")):
+            if recent_receipts:
+                lines = [f"• {r['or_number'] or 'OR'} ({r['fee_type']}): {money(r['amount'])} via {r['method']}" for r in recent_receipts[:3]]
+                reply_text = (
+                    f"{first} has {len(payments)} recorded payment(s) totaling {money(total_paid)}. "
+                    f"Latest receipts:\n" + "\n".join(lines)
+                )
+            else:
+                reply_text = f"No official receipts have been recorded yet for {first} (SY {student.school_year}). Total assessment is {money(total_due)}."
+        elif any(k in q for k in ("announce", "deadline", "due", "notice", "event", "tour")):
+            if notif_rows:
+                lines = [
+                    f"• {n['title']} ({n['fee_type']}): {money(n['amount'])}" + (f", due {n['due_date']}" if n.get("due_date") else "")
+                    for n in notif_rows[:3]
+                ]
+                reply_text = "Here are the current fee announcements for this account:\n" + "\n".join(lines)
+            else:
+                reply_text = f"There are currently no pending fee announcements for {first} ({student.grade_level})."
+        elif any(k in q for k in ("password", "forgot", "login", "account", "edit", "update")):
+            reply_text = (
+                "To update your Parent Portal password, click 'Change Password' at the top of this page. "
+                "If you forgot your password, contact the School SuperAdmin for a password reset; for name/grade updates, coordinate with the School Registrar."
+            )
+        elif any(k in q for k in ("next", "recommend", "suggest", "plan", "installment", "how much", "pay")):
+            if total_outstanding <= 0:
+                reply_text = f"Great news — {first}'s SY {student.school_year} balance is already {money(0.0)} (100% cleared)."
+            else:
+                top_step = plan.get("settlement_steps", [{}])[0]
+                verdict_line = plan.get("autonomous_decision", {}).get("verdict_narrative") or ""
+                if top_step:
+                    reply_text = (
+                        f"Recommended next payment: {money(top_step['amount'])} for {top_step['category']} ({top_step['timeline']}). "
+                        f"{verdict_line}"
+                    ).strip()
+                else:
+                    reply_text = verdict_line or f"Total remaining balance is {money(total_outstanding)}."
+        elif any(k in q for k in ("balance", "breakdown", "remaining", "owe", "fee", "tuition", "books", "registration", "energy")):
+            if open_items:
+                lines = [f"• {r['category']}: {money(r['remaining'])} left (Paid {money(r['total_paid'])} / {money(r['total_due'])})" for r in open_items]
+                reply_text = (
+                    f"{first}'s remaining balance is {money(total_outstanding)} out of {money(total_due)}:\n"
+                    + "\n".join(lines)
+                )
+            else:
+                reply_text = f"{first} has paid {money(total_paid)} of {money(total_due)} and has ₱0.00 remaining balance."
+        else:
+            verdict_line = plan.get("autonomous_decision", {}).get("verdict_narrative") or ""
+            next_btn = (plan.get("next_best_action") or {}).get("button_label")
+            reply_text = (
+                f"{first} ({student.grade_level}) has settled {money(total_paid)} of {money(total_due)} "
+                f"with {money(total_outstanding)} remaining. "
+                f"{verdict_line}"
+            ).strip()
+            if next_btn and total_outstanding > 0:
+                reply_text += f" Suggested focus: {next_btn.replace('Apply AI Plan: ', '')}."
+
+    return {
+        "reply": reply_text,
+        "suggestions": suggestions,
+        "ai_payment_plan": plan,
+    }
+

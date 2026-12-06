@@ -36,8 +36,10 @@ export default function Login({ onLogin, isDarkMode, setIsDarkMode }) {
       const role = (res.data.user.role || '').toLowerCase();
       if (role === 'parent') {
         navigate('/parent');
-      } else if (role === 'admin') {
+      } else if (role === 'superadmin') {
         navigate('/admin/users');
+      } else if (role === 'registrar') {
+        navigate('/registrar/students');
       } else {
         navigate('/');
       }
@@ -179,7 +181,7 @@ export default function Login({ onLogin, isDarkMode, setIsDarkMode }) {
                 Parents &amp; Guardians: Please log in using your child&apos;s official{' '}
                 <strong className="text-slate-700 dark:text-slate-200">LRN</strong> and the{' '}
                 <strong className="text-slate-700 dark:text-slate-200">initial password</strong> issued by the
-                School Administrator. You may change your password after signing in.
+                School SuperAdmin or Registrar. You may change your password after signing in.
               </p>
             </div>
           </div>

@@ -1,29 +1,33 @@
 import { useState, useEffect } from 'react';
 import {
   UserCog, Search, KeyRound, Copy,
-  CheckCircle2, Lock, Edit2, Info
+  CheckCircle2, Lock, Edit2, Info, Upload, Plus, Eye, EyeOff
 } from 'lucide-react';
 import api from '../api';
 import { useToast } from '../components/Toast';
 import Modal from '../components/Modal';
+import CsvImportModal from '../components/CsvImportModal';
 import {
   GRADE_LEVELS,
   resolveSection,
   formatPeso,
-  getDefaultStudentPassword,
   formatStudentFullName,
   splitStudentFullName,
 } from '../utils/schoolData';
 
-export default function AdminStudents() {
+export default function AdminStudents({ mode = 'superadmin' }) {
   const addToast = useToast();
+  const isRegistrar = mode === 'registrar';
+  const isSuperAdmin = !isRegistrar;
 
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [gradeFilter, setGradeFilter] = useState('All');
+  const [revealedIds, setRevealedIds] = useState({});
 
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showCsvModal, setShowCsvModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
   const [saving, setSaving] = useState(false);
   const [formState, setFormState] = useState({
@@ -57,6 +61,24 @@ export default function AdminStudents() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const openCreateModal = () => {
+    setEditingStudent(null);
+    setFormState({
+      student_id: '',
+      last_name: '',
+      first_name: '',
+      middle_name: '',
+      grade_level: 'Grade 1',
+      section: resolveSection('Grade 1'),
+      gender: 'Male',
+      parent_name: '',
+      parent_contact: '',
+      parent_email: '',
+      address: 'City of San Jose del Monte, Bulacan',
+    });
+    setShowCreateModal(true);
   };
 
   const openEditModal = (st) => {
@@ -111,7 +133,7 @@ export default function AdminStudents() {
       } else {
         const res = await api.post('/students/', payload);
         addToast(
-          `Student account created! LRN: ${res.data.student_id} | Initial Password: ${res.data.initial_password}`,
+          `Student account created for ${res.data.full_name} (${res.data.student_id}) with ${res.data.grade_level} fee assessment assigned.`,
           'success'
         );
       }
@@ -151,11 +173,33 @@ export default function AdminStudents() {
               <UserCog className="w-5 h-5" />
             </span>
             <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-cinzel uppercase">
-              Admin Student Accounts &amp; LRN Registry
+              {isRegistrar
+                ? 'Registrar Student Roster & CSV Import'
+                : 'SuperAdmin Student Password Recovery'}
             </h2>
           </div>
         </div>
 
+        {isRegistrar && (
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setShowCsvModal(true)}
+              className="px-3.5 py-2.5 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-sm flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-brand-600 dark:text-brand-300" />
+              <span>Import CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-md flex items-center gap-2 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Student Account</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -183,28 +227,29 @@ export default function AdminStudents() {
       </div>
 
       <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-md overflow-hidden">
-        <div role="region" aria-label="admin students data table 1" className="overflow-x-auto">
-          <table className="w-full text-xs"><caption className="sr-only">admin students records table 1</caption>
+        <div tabIndex={0} role="region" aria-label="Student accounts registry" className="overflow-x-auto">
+          <table className="w-full text-xs"><caption className="sr-only">Student accounts and fee assessment records</caption>
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700 text-slate-500 text-[10px] uppercase font-cinzel font-bold">
                 <th scope="col" className="py-3.5 px-4 text-left">Student LRN</th>
                 <th scope="col" className="py-3.5 px-4 text-left">Student Name &amp; Grade</th>
                 <th scope="col" className="py-3.5 px-4 text-left">Parent / Contact</th>
-                <th scope="col" className="py-3.5 px-4 text-right">Total Assessment</th>
-                <th scope="col" className="py-3.5 px-4 text-left">Parent LRN Password</th>
+                <th scope="col" className="py-3.5 px-4 text-right">Grade Fee Assessment</th>
+                <th scope="col" className="py-3.5 px-4 text-right">Balance</th>
+                {isSuperAdmin && <th scope="col" className="py-3.5 px-4 text-left">Parent LRN Password</th>}
                 <th scope="col" className="py-3.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400 font-cinzel">
+                  <td colSpan={isSuperAdmin ? 7 : 6} className="py-12 text-center text-slate-400 font-cinzel">
                     Loading student account records...
                   </td>
                 </tr>
               ) : students.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                  <td colSpan={isSuperAdmin ? 7 : 6} className="py-12 text-center text-slate-400">
                     No student accounts found.
                   </td>
                 </tr>
@@ -224,49 +269,74 @@ export default function AdminStudents() {
                       <p className="font-medium text-slate-700 dark:text-slate-300">{st.parent_name || 'N/A'}</p>
                       <p className="text-[10px] text-slate-400 font-mono">{st.parent_contact || ''}</p>
                     </td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold whitespace-nowrap">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
                       {formatPeso(st.total_due)}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      {st.password_changed ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
-                          <CheckCircle2 className="w-3 h-3" />
-                          Updated by Parent
-                        </span>
-                      ) : st.initial_password ? (
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800">
-                          <code className="font-mono font-bold text-amber-900 dark:text-amber-200 text-xs">
-                            {st.initial_password}
-                          </code>
-                          <button
-                            onClick={() => handleCopyCredentials(st.student_id, st.initial_password)}
-                            className="text-amber-700 hover:text-amber-900 dark:text-amber-300 cursor-pointer"
-                            title="Copy LRN & initial password"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">Click Reset to generate</span>
-                      )}
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                      {formatPeso(st.outstanding_balance)}
                     </td>
+                    {isSuperAdmin && (
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {st.password_changed ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Updated by Parent
+                          </span>
+                        ) : st.initial_password ? (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800">
+                            <code className="font-mono font-bold text-amber-900 dark:text-amber-200 text-xs">
+                              {revealedIds[st.id] ? st.initial_password : '••••••••'}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={() => setRevealedIds((prev) => ({ ...prev, [st.id]: !prev[st.id] }))}
+                              aria-pressed={Boolean(revealedIds[st.id])}
+                              aria-label={revealedIds[st.id] ? `Hide password for ${st.student_id}` : `Show password for ${st.student_id}`}
+                              className="text-amber-700 hover:text-amber-900 dark:text-amber-300 cursor-pointer p-0.5"
+                              title={revealedIds[st.id] ? 'Hide password' : 'Show password'}
+                            >
+                              {revealedIds[st.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCredentials(st.student_id, st.initial_password)}
+                              aria-label={`Copy credentials for ${st.student_id}`}
+                              className="text-amber-700 hover:text-amber-900 dark:text-amber-300 cursor-pointer p-0.5"
+                              title="Copy LRN & initial password"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">Click Reset to generate</span>
+                        )}
+                      </td>
+                    )}
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => handleResetPassword(st)}
-                          className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                          title="Generate new initial password for parent"
-                        >
-                          <KeyRound className="w-3 h-3 fill-current" />
-                          <span>Reset PW</span>
-                        </button>
-                        <button
-                          onClick={() => openEditModal(st)}
-                          className="p-1.5 text-slate-500 hover:text-brand-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                          title="Edit student profile"
-                        >
-                          <Edit2 className="w-3.5 h-3.5 fill-current" />
-                        </button>
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetPassword(st)}
+                            className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                            title="Reset forgotten parent password"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>Reset PW</span>
+                          </button>
+                        )}
+                        {isRegistrar && (
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(st)}
+                            aria-label={`Edit student ${st.full_name}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-slate-600 dark:text-slate-300 hover:text-brand-600 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer text-[10px] font-bold"
+                            title="Edit student profile"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -423,21 +493,6 @@ export default function AdminStudents() {
                 </div>
               </div>
 
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-widest font-cinzel flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-brand-600 dark:text-brand-300" />
-                    Default Parent Password
-                  </span>
-                  <span className="text-xs font-mono font-bold text-brand-700 dark:text-brand-300 px-2 py-0.5 bg-brand-50 dark:bg-slate-800 border border-brand-200 dark:border-slate-700 rounded-md">
-                    {getDefaultStudentPassword(formState.last_name)}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">
-                  Default format: First 3 letters of student's last name + <strong>#0000</strong>. Parents can change this upon initial login.
-                </p>
-              </div>
-
               <div className="p-3.5 bg-brand-50/90 dark:bg-slate-900 border border-brand-200 dark:border-brand-800/80 rounded-2xl flex items-start gap-2.5">
                 <Info className="w-4 h-4 text-brand-600 dark:text-brand-300 shrink-0 mt-0.5" />
                 <div className="text-[11px] leading-relaxed">
@@ -463,13 +518,18 @@ export default function AdminStudents() {
                   disabled={saving}
                   className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold uppercase font-cinzel cursor-pointer disabled:opacity-50"
                 >
-                  {saving ? 'Saving...' : editingStudent ? 'Update Record' : 'Create & Generate Password'}
+                  {saving ? 'Saving...' : editingStudent ? 'Update Record' : 'Create Student Account'}
                 </button>
               </div>
           </form>
         </Modal>
       )}
 
+      <CsvImportModal
+        isOpen={showCsvModal}
+        onClose={() => setShowCsvModal(false)}
+        onImported={fetchStudents}
+      />
     </div>
   );
 }

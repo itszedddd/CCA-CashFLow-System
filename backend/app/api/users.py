@@ -11,7 +11,7 @@ from ..core.timezone import ph_now_iso
 
 router = APIRouter(prefix="/api/users", tags=["User Accounts"])
 
-ALLOWED_STAFF_ROLES = {"Admin", "Cashier"}
+ALLOWED_STAFF_ROLES = {"SuperAdmin", "Admin", "Cashier", "Registrar"}
 
 
 def _normalize_role(role: str) -> str:
@@ -21,15 +21,30 @@ def _normalize_role(role: str) -> str:
             return allowed
     raise HTTPException(
         status_code=400,
-        detail=f"Invalid role '{role}'. Must be one of: Admin, Cashier."
+        detail=f"Invalid role '{role}'. Must be one of: SuperAdmin, Admin, Cashier, Registrar."
     )
 
 
-def _active_admin_count(db: Session, exclude_user_id: Optional[int] = None) -> int:
-    q = db.query(User).filter(func.lower(User.role) == "admin", User.is_active == 1)
+def _active_superadmin_count(db: Session, exclude_user_id: Optional[int] = None) -> int:
+    q = db.query(User).filter(func.lower(User.role) == "superadmin", User.is_active == 1)
     if exclude_user_id is not None:
         q = q.filter(User.id != exclude_user_id)
     return q.count()
+
+
+def _serialize_user(u: User) -> UserResponse:
+    pw_changed = getattr(u, "password_changed", 0) or 0
+    return UserResponse(
+        id=u.id,
+        username=u.username,
+        full_name=u.full_name,
+        role=u.role,
+        is_active=u.is_active,
+        initial_password=getattr(u, "initial_password", None) if not pw_changed else None,
+        password_changed=pw_changed,
+        profile_picture=u.profile_picture,
+        created_at=u.created_at,
+    )
 
 
 @router.get("/", response_model=List[UserResponse])
@@ -37,7 +52,7 @@ def list_users(
     role: Optional[str] = Query(None),
     q: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("Admin"))
+    current_user: User = Depends(require_role("SuperAdmin"))
 ):
     query = db.query(User)
     if role and role.lower() != "all":
@@ -48,14 +63,14 @@ def list_users(
             (User.username.ilike(like_str)) |
             (User.full_name.ilike(like_str))
         )
-    return query.order_by(User.id.asc()).all()
+    return [_serialize_user(u) for u in query.order_by(User.id.asc()).all()]
 
 
 @router.post("/", response_model=UserResponse)
 def create_user(
     data: UserCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("Admin"))
+    current_user: User = Depends(require_role("SuperAdmin"))
 ):
     username = (data.username or "").strip().lower()
     full_name = (data.full_name or "").strip()
@@ -81,6 +96,8 @@ def create_user(
         username=username,
         full_name=full_name,
         hashed_password=get_password_hash(password),
+        initial_password=password,
+        password_changed=0,
         role=canonical_role,
         is_active=1 if (data.is_active is None or data.is_active) else 0,
         created_at=now_iso,
@@ -98,7 +115,7 @@ def create_user(
     ))
     db.commit()
     db.refresh(new_user)
-    return new_user
+    return _serialize_user(new_user)
 
 
 @router.put("/{user_id}", response_model=UserResponse)
@@ -106,7 +123,7 @@ def update_user(
     user_id: int,
     data: UserUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("Admin"))
+    current_user: User = Depends(require_role("SuperAdmin"))
 ):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
@@ -135,15 +152,15 @@ def update_user(
 
     if user.id == current_user.id:
         if target_active == 0:
-            raise HTTPException(status_code=400, detail="You cannot deactivate your own active Admin account.")
-        if target_role.lower() != "admin":
-            raise HTTPException(status_code=400, detail="You cannot remove the Admin role from your own account.")
+            raise HTTPException(status_code=400, detail="You cannot deactivate your own active SuperAdmin account.")
+        if target_role.lower() != "superadmin":
+            raise HTTPException(status_code=400, detail="You cannot remove the SuperAdmin role from your own account.")
 
-    was_active_admin = (user.role or "").lower() == "admin" and user.is_active == 1
-    will_stay_active_admin = target_role.lower() == "admin" and target_active == 1
-    if was_active_admin and not will_stay_active_admin:
-        if _active_admin_count(db, exclude_user_id=user.id) == 0:
-            raise HTTPException(status_code=400, detail="Cannot deactivate or demote the last active Admin account.")
+    was_active_superadmin = (user.role or "").lower() == "superadmin" and user.is_active == 1
+    will_stay_active_superadmin = target_role.lower() == "superadmin" and target_active == 1
+    if was_active_superadmin and not will_stay_active_superadmin:
+        if _active_superadmin_count(db, exclude_user_id=user.id) == 0:
+            raise HTTPException(status_code=400, detail="Cannot deactivate or demote the last active SuperAdmin account.")
 
     user.role = target_role
     user.is_active = target_active
@@ -159,7 +176,7 @@ def update_user(
     ))
     db.commit()
     db.refresh(user)
-    return user
+    return _serialize_user(user)
 
 
 @router.post("/{user_id}/reset-password")
@@ -167,7 +184,7 @@ def admin_reset_user_password(
     user_id: int,
     data: AdminResetPasswordRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("Admin"))
+    current_user: User = Depends(require_role("SuperAdmin"))
 ):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
@@ -178,33 +195,35 @@ def admin_reset_user_password(
         raise HTTPException(status_code=400, detail="New password must be at least 6 characters long.")
 
     user.hashed_password = get_password_hash(new_pw)
+    user.initial_password = new_pw
+    user.password_changed = 0
     now_iso = ph_now_iso()
     db.add(AuditLog(
         user_id=current_user.id,
         action="Reset User Password",
         entity_type="User",
         entity_id=user.id,
-        details=f"Admin reset password for '{user.username}' ({user.role})",
+        details=f"SuperAdmin reset password for '{user.username}' ({user.role})",
         timestamp=now_iso,
     ))
     db.commit()
-    return {"status": "success", "message": f"Password updated for {user.username}"}
+    return {"status": "success", "message": f"Password updated for {user.username}", "initial_password": new_pw}
 
 
 @router.delete("/{user_id}")
 def delete_user(
     user_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("Admin"))
+    current_user: User = Depends(require_role("SuperAdmin"))
 ):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User account not found.")
     if user.id == current_user.id:
         raise HTTPException(status_code=400, detail="You cannot delete your own account.")
-    if (user.role or "").lower() == "admin" and user.is_active == 1:
-        if _active_admin_count(db, exclude_user_id=user.id) == 0:
-            raise HTTPException(status_code=400, detail="Cannot delete the last active Admin account.")
+    if (user.role or "").lower() == "superadmin" and user.is_active == 1:
+        if _active_superadmin_count(db, exclude_user_id=user.id) == 0:
+            raise HTTPException(status_code=400, detail="Cannot delete the last active SuperAdmin account.")
 
     has_records = (
         db.query(Income).filter(Income.recorded_by == user_id).first() is not None

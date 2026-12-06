@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Users, Search, Plus, CreditCard, ChevronRight,
+  Users, Search, CreditCard, ChevronRight,
   AlertCircle, AlertTriangle, FileText, ArrowUpRight,
-  Upload, Download, FileSpreadsheet, Receipt, Lock, Info, Archive
+  Receipt, Archive
 } from 'lucide-react';
 import PesoSign from '../components/PesoSign';
 import api from '../api';
@@ -16,26 +16,10 @@ import {
   GRADE_LEVELS,
   resolveSection,
   formatPeso,
-  getDefaultStudentPassword,
-  formatStudentFullName,
   getGradeFeeBenchmarks,
 } from '../utils/schoolData';
 
 const GRADE_FILTERS = ['All', ...GRADE_LEVELS];
-
-const EMPTY_STUDENT = {
-  student_id: '',
-  last_name: '',
-  first_name: '',
-  middle_name: '',
-  grade_level: 'Grade 1',
-  section: resolveSection('Grade 1'),
-  gender: 'Male',
-  parent_name: '',
-  parent_contact: '',
-  parent_email: '',
-  address: 'City of San Jose del Monte, Bulacan'
-};
 
 function suggestedFeeAmount(student, feeType) {
   const schedule = (student?.fee_schedules || []).find(
@@ -69,94 +53,12 @@ export default function Collections() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
-  const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showQuickPayModal, setShowQuickPayModal] = useState(false);
   const [selectedStudentForPay, setSelectedStudentForPay] = useState(null);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [noticeLetterData, setNoticeLetterData] = useState(null);
-  const [showCsvModal, setShowCsvModal] = useState(false);
-  const [csvFile, setCsvFile] = useState(null);
-  const [importingCsv, setImportingCsv] = useState(false);
-  const [csvResult, setCsvResult] = useState(null);
   const [archivingId, setArchivingId] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
-  const [checkingCsv, setCheckingCsv] = useState(false);
-  const [showDuplicateModal, setShowDuplicateModal] = useState(false);
-  const [duplicateCheck, setDuplicateCheck] = useState(null);
-
-  const handleDownloadTemplate = async () => {
-    try {
-      const res = await api.get('/students/csv-template', { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', 'CCA_Students_Import_Template.csv');
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      addToast('CSV Template downloaded successfully', 'info');
-    } catch {
-      addToast('Failed to download CSV template', 'error');
-    }
-  };
-
-  const buildCsvFormData = () => {
-    const formData = new FormData();
-    formData.append('file', csvFile);
-    return formData;
-  };
-
-  const runCsvImport = async (skipDuplicates = false) => {
-    setImportingCsv(true);
-    try {
-      const res = await api.post('/students/import-csv', buildCsvFormData(), {
-        params: skipDuplicates ? { skip_duplicates: true } : {},
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      const ignored = res.data.duplicate_count || 0;
-      addToast(
-        `Imported ${res.data.imported_count} students! ` +
-        `(${res.data.updated_existing_count} updated/existing${ignored ? `, ${ignored} duplicate rows ignored` : ''})`,
-        'success'
-      );
-      setCsvResult(res.data);
-      setCsvFile(null);
-      setShowDuplicateModal(false);
-      setDuplicateCheck(null);
-      fetchData();
-    } catch (err) {
-      addToast(err.response?.data?.detail || 'Failed to import CSV file', 'error');
-    } finally {
-      setImportingCsv(false);
-    }
-  };
-
-  const handleImportCsv = async (e) => {
-    e.preventDefault();
-    if (!csvFile) {
-      addToast('Please select a CSV file to upload', 'error');
-      return;
-    }
-    setCheckingCsv(true);
-    try {
-      const res = await api.post('/students/check-csv-duplicates', buildCsvFormData(), {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      if (res.data.has_duplicates) {
-        setDuplicateCheck(res.data);
-        setShowDuplicateModal(true);
-        return;
-      }
-      await runCsvImport(false);
-    } catch (err) {
-      addToast(err.response?.data?.detail || 'Failed to check CSV for duplicates', 'error');
-    } finally {
-      setCheckingCsv(false);
-    }
-  };
-
-  const [newStudent, setNewStudent] = useState(EMPTY_STUDENT);
-  const [creatingStudent, setCreatingStudent] = useState(false);
 
   const [payOrNumber, setPayOrNumber] = useState('');
   const [payFeeType, setPayFeeType] = useState('Tuition Fee');
@@ -204,52 +106,6 @@ export default function Collections() {
       addToast(err.response?.data?.detail || 'Failed to archive student', 'error');
     } finally {
       setArchivingId(null);
-    }
-  };
-
-  const handleCreateStudent = async (e) => {
-    e.preventDefault();
-    const formattedName = formatStudentFullName(newStudent.last_name, newStudent.first_name, newStudent.middle_name);
-    if (!newStudent.student_id.trim() || !newStudent.last_name.trim() || !newStudent.first_name.trim()) {
-      addToast('Please enter mandatory Student ID / LRN, Last Name, and First Name', 'error');
-      return;
-    }
-    if (!/^\d+$/.test(newStudent.student_id.trim())) {
-      addToast('Student ID / LRN must contain numbers only.', 'error');
-      return;
-    }
-    const cleanContact = newStudent.parent_contact.replace(/\D/g, '');
-    if (!cleanContact || cleanContact.length !== 11) {
-      addToast('Contact number is required and must be exactly 11 digits (e.g. 09171234567). Bawal kulang, bawal sobra.', 'error');
-      return;
-    }
-    setCreatingStudent(true);
-    try {
-      const payload = {
-        student_id: newStudent.student_id.trim(),
-        full_name: formattedName,
-        grade_level: newStudent.grade_level,
-        section: resolveSection(newStudent.grade_level),
-        gender: newStudent.gender,
-        parent_name: newStudent.parent_name,
-        parent_contact: cleanContact,
-        parent_email: newStudent.parent_email,
-        address: newStudent.address,
-      };
-      const res = await api.post('/students/', payload);
-      addToast(
-        `Student profile created for ${res.data.full_name}! Initial Parent Password: ${res.data.initial_password || 'Issued'}`,
-        'success'
-      );
-      setShowAddStudentModal(false);
-      setNewStudent(EMPTY_STUDENT);
-      fetchData();
-      navigate(`/collections/${res.data.id}`);
-    } catch (err) {
-      const msg = err.response?.data?.detail || 'Failed to create student profile';
-      addToast(msg, 'error');
-    } finally {
-      setCreatingStudent(false);
     }
   };
 
@@ -336,36 +192,11 @@ export default function Collections() {
             <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-cinzel tracking-tight uppercase">
               Collections &amp; Student Profiles
             </h2>
-            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-cinzel">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-cinzel">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               ML Ledger Shield Active
             </span>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          {!isAdmin && (
-            <>
-              <button
-                onClick={() => { setCsvResult(null); setShowCsvModal(true); }}
-                className="px-3.5 py-2.5 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-sm flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Upload className="w-4 h-4 text-brand-600 dark:text-brand-300" />
-                <span>Import CSV</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setNewStudent(EMPTY_STUDENT);
-                  setShowAddStudentModal(true);
-                }}
-                className="px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-md flex items-center gap-2 transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>New Student Profile</span>
-              </button>
-            </>
-          )}
         </div>
       </div>
 
@@ -564,7 +395,7 @@ export default function Collections() {
                             className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-bold font-cinzel uppercase tracking-wider text-emerald-700 transition hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 cursor-pointer"
                             title="Record payment for this student"
                           >
-                            <CreditCard className="w-3 h-3 fill-current" />
+                            <CreditCard className="w-3.5 h-3.5" />
                             <span>Pay</span>
                           </button>
                         )}
@@ -576,7 +407,7 @@ export default function Collections() {
                             title="Archive student (records are preserved)"
                             aria-label={`Archive ${s.full_name}`}
                           >
-                            <Archive className="w-3.5 h-3.5 fill-current" />
+                            <Archive className="w-4 h-4" />
                           </button>
                         )}
                         {s.outstanding_balance > 0 && (
@@ -586,7 +417,7 @@ export default function Collections() {
                             title="Generate payment notice letter"
                             aria-label={`Generate payment notice for ${s.full_name}`}
                           >
-                            <FileText className="w-3.5 h-3.5 fill-current" />
+                            <FileText className="w-4 h-4" />
                           </button>
                         )}
                         <button
@@ -595,7 +426,7 @@ export default function Collections() {
                           title="View student profile"
                           aria-label={`View profile for ${s.full_name}`}
                         >
-                          <ChevronRight className="w-4 h-4 fill-current" />
+                          <ChevronRight className="w-4 h-4" />
                         </button>
                       </div>
                     </td>
@@ -679,204 +510,6 @@ export default function Collections() {
           )}
         </div>
       </div>
-
-      {showAddStudentModal && (
-        <Modal
-          isOpen={showAddStudentModal}
-          onClose={() => setShowAddStudentModal(false)}
-          title="Add New Student Profile"
-          maxWidth="max-w-lg"
-        >
-          <p className="text-xs text-slate-400 -mt-2 mb-5">
-            Initializes 5 standard CCA fee schedules &amp; LRN-generated Parent password
-          </p>
-          <form onSubmit={handleCreateStudent} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="student-id-lrn">
-                    Student ID / LRN <span className="text-rose-500 dark:text-rose-400">*</span>
-                  </label>
-                  <input id="student-id-lrn"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    required
-                    value={newStudent.student_id}
-                    onChange={(e) => setNewStudent({ ...newStudent, student_id: e.target.value.replace(/\D/g, '') })}
-                    placeholder="Enter DepEd LRN (Numbers Only)"
-                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="grade-level">
-                    Grade Level
-                  </label>
-                  <select id="grade-level"
-                    value={newStudent.grade_level}
-                    onChange={(e) => {
-                      const grade = e.target.value;
-                      setNewStudent({
-                        ...newStudent,
-                        grade_level: grade,
-                        section: resolveSection(grade),
-                      });
-                    }}
-                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-white outline-none"
-                  >
-                    {GRADE_LEVELS.map((g) => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="last-name">
-                    Last Name <span className="text-rose-500 dark:text-rose-400">*</span>
-                  </label>
-                  <input id="last-name"
-                    type="text"
-                    required
-                    value={newStudent.last_name}
-                    onChange={(e) => setNewStudent({ ...newStudent, last_name: e.target.value })}
-                    placeholder="e.g. Santos"
-                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="first-name">
-                    First Name <span className="text-rose-500 dark:text-rose-400">*</span>
-                  </label>
-                  <input id="first-name"
-                    type="text"
-                    required
-                    value={newStudent.first_name}
-                    onChange={(e) => setNewStudent({ ...newStudent, first_name: e.target.value })}
-                    placeholder="e.g. Juan"
-                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="middle-name">
-                    Middle Name
-                  </label>
-                  <input id="middle-name"
-                    type="text"
-                    value={newStudent.middle_name}
-                    onChange={(e) => setNewStudent({ ...newStudent, middle_name: e.target.value })}
-                    placeholder="e.g. Reyes"
-                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="section">
-                    Section (Auto-Synced)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      readOnly
-                      disabled id="section"
-                      value={resolveSection(newStudent.grade_level)}
-                      className="w-full px-3.5 py-2 pr-8 bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 cursor-not-allowed outline-none"
-                    />
-                    <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="gender">
-                    Gender
-                  </label>
-                  <select id="gender"
-                    value={newStudent.gender}
-                    onChange={(e) => setNewStudent({ ...newStudent, gender: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-white outline-none"
-                  >
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="parent-guardian-name">
-                    Parent / Guardian Name
-                  </label>
-                  <input id="parent-guardian-name"
-                    type="text"
-                    value={newStudent.parent_name}
-                    onChange={(e) => setNewStudent({ ...newStudent, parent_name: e.target.value })}
-                    placeholder="e.g. Maria Santos"
-                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-white outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="contact-number-11-digits">
-                    Contact Number (11 Digits)
-                  </label>
-                  <input id="contact-number-11-digits"
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={11}
-                    value={newStudent.parent_contact}
-                    onChange={(e) => setNewStudent({ ...newStudent, parent_contact: e.target.value.replace(/\D/g, '').slice(0, 11) })}
-                    placeholder="e.g. 09171234567"
-                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono text-slate-800 dark:text-white outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-widest font-cinzel flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-brand-600 dark:text-brand-300" />
-                    Default Parent Password
-                  </span>
-                  <span className="text-xs font-mono font-bold text-brand-700 dark:text-brand-300 px-2 py-0.5 bg-brand-50 dark:bg-slate-800 border border-brand-200 dark:border-slate-700 rounded-md">
-                    {getDefaultStudentPassword(newStudent.last_name)}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 leading-relaxed">
-                  Default format: First 3 letters of student's last name + <strong>#0000</strong>. Parents can change this upon initial login.
-                </p>
-              </div>
-
-              <div className="p-3.5 bg-brand-50/90 dark:bg-slate-900 border border-brand-200 dark:border-brand-800/80 rounded-2xl flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-brand-600 dark:text-brand-300 shrink-0 mt-0.5" />
-                <div className="text-[11px] leading-relaxed">
-                  <p className="font-bold text-brand-900 dark:text-brand-200 uppercase tracking-wide font-cinzel">
-                    Standard Fee Assessment
-                  </p>
-                  <p className="text-slate-600 dark:text-slate-300 mt-0.5">
-                    Account will automatically initialize with the standard <span className="font-bold text-slate-900 dark:text-white">{newStudent.grade_level}</span> fee schedule (Tuition, Registration, Books, Energy &amp; Other Fees).
-                  </p>
-                </div>
-              </div>
-
-              <div className="pt-3 flex gap-2 justify-end">
-                <button
-                  type="button"
-                  onClick={() => setShowAddStudentModal(false)}
-                  className="px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingStudent}
-                  className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-sm cursor-pointer disabled:opacity-50"
-                >
-                  {creatingStudent ? 'Creating Profile...' : 'Save & Open Profile'}
-                </button>
-              </div>
-          </form>
-        </Modal>
-      )}
 
       {showQuickPayModal && selectedStudentForPay && (
         <Modal
@@ -974,7 +607,7 @@ export default function Collections() {
                     return (
                       <div className="mt-2.5 p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs space-y-1">
                         <div className="flex items-center gap-1.5 font-bold font-cinzel text-rose-700 dark:text-rose-300 uppercase tracking-wide">
-                          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 animate-pulse" />
+                          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
                           <span>ML Alert: Account Already Fully Paid</span>
                         </div>
                         <p className="text-[11px] leading-relaxed">
@@ -991,7 +624,7 @@ export default function Collections() {
                     return (
                       <div className="mt-2.5 p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs space-y-1">
                         <div className="flex items-center gap-1.5 font-bold font-cinzel text-rose-700 dark:text-rose-300 uppercase tracking-wide">
-                          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 animate-pulse" />
+                          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
                           <span>ML Alert: Critical Overpayment Detected</span>
                         </div>
                         <p className="text-[11px] leading-relaxed">
@@ -1067,98 +700,6 @@ export default function Collections() {
         />
       )}
 
-      {showCsvModal && (
-        <Modal
-          isOpen={showCsvModal}
-          onClose={() => { setShowCsvModal(false); setCsvFile(null); setCsvResult(null); }}
-          title={
-            <span className="inline-flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4" />
-              Import Enrolled Students (CSV)
-            </span>
-          }
-          maxWidth="max-w-lg"
-        >
-          <p className="text-[11px] text-slate-400 -mt-2 mb-5">
-            Sync registrar student roster, grade-level fees &amp; initial LRN passwords
-          </p>
-          <form onSubmit={handleImportCsv} className="space-y-4">
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 space-y-2">
-                <p className="font-semibold text-slate-800 dark:text-white">Registrar Sync Format:</p>
-                <p>
-                  1. Required: <code>student_id</code> (LRN), <code>full_name</code>, <code>grade_level</code>.
-                  Use <code>Last, First, Middle</code> for names (e.g. <code>Lopez, Ana, Patricia</code>). Section auto-syncs by grade level.
-                </p>
-                <p>
-                  2. Each newly imported student automatically receives all 5 CCA fee schedules and a unique LRN-generated initial password for Parent Portal login.
-                </p>
-                <p>
-                  3. Duplicates in the CSV or already in the system are detected before upload. You can cancel or continue while skipping duplicate rows. Keep LRNs as Text in Excel.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-brand-600 dark:text-brand-300 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-sm transition cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Sample Template (.CSV)</span>
-                </button>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="choose-csv-file">
-                  Choose CSV File
-                </label>
-                <input id="choose-csv-file"
-                  type="file"
-                  accept=".csv"
-                  required
-                  onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
-                  className="w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 cursor-pointer"
-                />
-              </div>
-
-              {csvResult && csvResult.imported_students?.length > 0 && (
-                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-xs space-y-2">
-                  <p className="font-bold text-emerald-800 dark:text-emerald-300 font-cinzel uppercase">
-                    Generated Initial Parent LRN Credentials ({csvResult.imported_students.length})
-                  </p>
-                  <div className="max-h-36 overflow-y-auto divide-y divide-emerald-200/60 dark:divide-emerald-800/50">
-                    {csvResult.imported_students.map((st, i) => (
-                      <div key={i} className="py-1 flex justify-between font-mono text-[11px]">
-                        <span className="text-slate-700 dark:text-slate-200 truncate pr-2">
-                          {st.student_id} ({st.full_name})
-                        </span>
-                        <span className="font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
-                          {st.initial_password}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="pt-2 flex gap-2 justify-end">
-                <button
-                  type="button"
-                  onClick={() => { setShowCsvModal(false); setCsvFile(null); setCsvResult(null); }}
-                  className="px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  disabled={importingCsv || checkingCsv}
-                  className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{checkingCsv ? 'Checking Duplicates...' : importingCsv ? 'Importing Records...' : 'Upload & Sync'}</span>
-                </button>
-              </div>
-          </form>
-        </Modal>
-      )}
-
       <ConfirmModal
         isOpen={Boolean(archiveTarget)}
         onClose={() => setArchiveTarget(null)}
@@ -1174,86 +715,6 @@ export default function Collections() {
         Icon={Archive}
         busy={Boolean(archiveTarget) && archivingId === archiveTarget.id}
       />
-
-      {showDuplicateModal && duplicateCheck && (
-        <Modal
-          isOpen={showDuplicateModal}
-          onClose={() => { setShowDuplicateModal(false); setDuplicateCheck(null); setCsvFile(null); }}
-          title={
-            <span className="inline-flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-300" />
-              Duplicate data detected
-            </span>
-          }
-          maxWidth="max-w-2xl"
-          busy={importingCsv}
-          autoFocusClose={false}
-        >
-          <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2 mb-5">
-            {duplicateCheck.duplicate_count} duplicate row(s) found out of {duplicateCheck.total_rows}.
-            You can cancel, or continue and skip the duplicate rows.
-          </p>
-          <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-300 font-cinzel">
-                    Rows to import
-                  </p>
-                  <p className="text-xl font-black font-mono text-emerald-800 dark:text-emerald-200">
-                    {duplicateCheck.unique_count}
-                  </p>
-                </div>
-                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300 font-cinzel">
-                    Rows to skip
-                  </p>
-                  <p className="text-xl font-black font-mono text-amber-800 dark:text-amber-200">
-                    {duplicateCheck.duplicate_count}
-                  </p>
-                </div>
-              </div>
-
-              <div className="max-h-56 overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700">
-                {duplicateCheck.duplicates.map((dup, idx) => (
-                  <div key={`${dup.row}-${idx}`} className="p-3 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-bold text-slate-800 dark:text-white truncate">
-                        Row {dup.row}: {dup.full_name || 'Unnamed student'}
-                      </p>
-                      <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase font-cinzel border shrink-0 bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
-                        {dup.type === 'existing_system' ? 'Already in system' : 'Repeated in CSV'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono">
-                      {dup.student_id || 'No LRN'} • {dup.grade_level}
-                    </p>
-                    <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1">{dup.reason}</p>
-                  </div>
-                ))}
-              </div>
-          </div>
-
-          <div className="pt-5 mt-5 border-t border-slate-100 dark:border-slate-700 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => { setShowDuplicateModal(false); setDuplicateCheck(null); setCsvFile(null); }}
-              data-initial-focus="true"
-              className="px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
-            >
-              Cancel Upload
-            </button>
-            <button
-              type="button"
-              disabled={importingCsv}
-              onClick={() => runCsvImport(true)}
-              className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>{importingCsv ? 'Importing Records...' : 'Skip Duplicates & Import'}</span>
-            </button>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }

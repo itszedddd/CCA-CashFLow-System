@@ -12,7 +12,9 @@ export default function Header({
   setIsAccessibleMode,
   onMenuToggle,
   user,
-  pendingCount = 0
+  pendingCount = 0,
+  pendingNotifs = [],
+  onRefreshNotifications,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
@@ -25,8 +27,8 @@ export default function Header({
   const navigate = useNavigate();
 
   const role = (user?.role || '').toLowerCase();
-  const isParent = role === 'parent';
-  const isAdmin = role === 'admin';
+  const isCashier = role === 'cashier';
+  const showQuickSearch = isCashier;
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -63,7 +65,7 @@ export default function Header({
   }, []);
 
   useEffect(() => {
-    if (isParent || isAdmin || !searchQuery.trim()) {
+    if (!showQuickSearch || !searchQuery.trim()) {
       setSearchResults({ incomes: [], students: [] });
       return;
     }
@@ -82,7 +84,7 @@ export default function Header({
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [searchQuery, isParent, isAdmin]);
+  }, [searchQuery, showQuickSearch]);
 
   const handleSelectIncome = (inc) => {
     setShowSearchResults(false);
@@ -143,7 +145,7 @@ export default function Header({
           </div>
         </div>
 
-        {!isParent && !isAdmin && (
+        {showQuickSearch && (
           <div className="relative hidden lg:block" ref={searchRef}>
             <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 pointer-events-none">
               <Search className="w-4 h-4" />
@@ -268,63 +270,92 @@ export default function Header({
           A+
         </button>
 
-        <div className="relative" ref={notifRef}>
-          <button
-            onClick={() => setShowNotifications((p) => !p)}
-            className="relative p-2 text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-white transition-colors focus:outline-none rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/60 cursor-pointer"
-            title="Payment Announcements"
-            aria-label="View payment announcements"
-          >
-            <Bell className="w-5 h-5" />
-            {pendingCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-600 border border-white dark:border-slate-800" />
-              </span>
-            )}
-          </button>
+        {role === 'parent' && (
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              onClick={() => setShowNotifications((p) => !p)}
+              className="relative p-2 text-slate-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-white transition-colors focus:outline-none rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700/60 cursor-pointer"
+              title="Payment Announcements"
+              aria-label="View payment announcements"
+            >
+              <Bell className="w-5 h-5" />
+              {pendingCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-brand-red border border-white dark:border-slate-800" />
+                </span>
+              )}
+            </button>
 
-          {showNotifications && (
-            <div className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50 animate-fade-in">
-              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-700/70 flex justify-between items-center">
-                <h3 className="font-bold text-slate-800 dark:text-white text-xs uppercase tracking-wider font-cinzel">
-                  Fee Announcements
-                </h3>
-                {pendingCount > 0 && (
-                  <span className="text-[10px] bg-brand-100 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300 px-2 py-0.5 rounded-full font-bold">
-                    {pendingCount} Active
-                  </span>
-                )}
-              </div>
-
-              <div className="p-3">
-                {pendingCount > 0 ? (
-                  <div
-                    onClick={() => {
-                      setShowNotifications(false);
-                      navigate('/notifications');
-                    }}
-                    className="p-3 bg-brand-50/70 dark:bg-brand-950/30 border border-brand-200/70 dark:border-brand-800/40 rounded-xl cursor-pointer hover:bg-brand-100/50 transition"
-                  >
-                    <p className="text-xs font-bold text-brand-900 dark:text-brand-200">
-                      School Fee &amp; Event Announcements
-                    </p>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
-                      {pendingCount} active school event/fee announcement(s) posted.
-                    </p>
-                    <span className="text-[10px] font-bold text-brand-600 dark:text-brand-300 mt-2 inline-block">
-                      View Announcements →
+            {showNotifications && (
+              <div className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50 animate-fade-in">
+                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-700/70 flex justify-between items-center">
+                  <h3 className="font-bold text-slate-800 dark:text-white text-xs uppercase tracking-wider font-cinzel">
+                    Fee Announcements
+                  </h3>
+                  {pendingCount > 0 && (
+                    <span className="text-[10px] bg-brand-100 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300 px-2 py-0.5 rounded-full font-bold font-mono tabular-nums">
+                      {pendingCount} Unread
                     </span>
-                  </div>
-                ) : (
-                  <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                    <CheckCircle className="w-6 h-6 text-emerald-500 mx-auto mb-1.5 opacity-80" />
-                    No active payment announcements at this time.
-                  </div>
-                )}
+                  )}
+                </div>
+
+                <div className="p-3 space-y-2 max-h-72 overflow-y-auto">
+                  {pendingCount > 0 ? (
+                    <>
+                      {pendingNotifs.slice(0, 4).map((n) => (
+                        <div
+                          key={n.id}
+                          className="p-2.5 bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bold text-slate-900 dark:text-white leading-snug">{n.title}</p>
+                            <span className="font-mono tabular-nums font-bold text-brand-700 dark:text-brand-300 shrink-0">
+                              {formatPeso(n.amount)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-1.5">
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {n.student_id ? 'Direct Account Notice' : n.grade_level || 'All Grades'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await api.put(`/notifications/${n.id}/read`);
+                                  onRefreshNotifications?.();
+                                } catch {
+                                }
+                              }}
+                              className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer"
+                            >
+                              Mark read
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowNotifications(false);
+                          navigate('/notifications');
+                        }}
+                        className="w-full py-2 text-center rounded-xl bg-brand-50 dark:bg-brand-950/40 text-[11px] font-bold text-brand-700 dark:text-brand-300 hover:bg-brand-100/70 transition cursor-pointer"
+                      >
+                        View All Announcements →
+                      </button>
+                    </>
+                  ) : (
+                    <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                      <CheckCircle className="w-6 h-6 text-emerald-500 mx-auto mb-1.5 opacity-80" />
+                      No unread fee announcements for your account.
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {user && (
           <div className="flex items-center gap-2 pl-1.5 sm:pl-2 border-l border-slate-200 dark:border-slate-700">

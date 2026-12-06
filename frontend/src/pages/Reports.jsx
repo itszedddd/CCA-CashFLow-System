@@ -741,7 +741,7 @@ export default function Reports() {
                   {acct.checked_by_name || 'Michelle Jean Gormley'}
                 </div>
                 <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 print:text-black mt-1">
-                  {acct.checked_by_role || 'Authorized School Administrator'}
+                  {acct.checked_by_role || 'School Owner / Administrator'}
                 </p>
                 <p className="text-[10px] text-slate-400 print:text-black mt-1">
                   Date Reviewed: {acct.date_reviewed}

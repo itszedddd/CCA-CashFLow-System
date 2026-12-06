@@ -10,13 +10,15 @@ from datetime import datetime, timedelta
 
 from ..database import get_db
 from ..models.models import (
-    Student, StudentFeeSchedule, Income, IncomeCategory, AuditLog, User
+    Student, StudentFeeSchedule, Income, IncomeCategory, AuditLog, User, PaymentNotification
 )
 from ..schemas import (
     StudentCreate, StudentUpdate, StudentResponse, StudentDetailResponse,
-    RecordStudentPaymentRequest, IncomeResponse
+    RecordStudentPaymentRequest, IncomeResponse, ParentAiChatRequest
 )
-from ..core.anomaly_engine import evaluate_single_transaction, generate_student_ai_payment_plan
+from ..core.anomaly_engine import (
+    evaluate_single_transaction, generate_student_ai_payment_plan, answer_parent_ai_chat
+)
 from ..core.timezone import (
     ph_now, ph_now_iso, ph_now_display, format_ph_timestamp,
     resolve_section, generate_lrn_password, get_grade_fee_benchmarks
@@ -36,8 +38,12 @@ DEFAULT_FEES = [
 
 
 def _reject_admin_csv_upload(current_user: User):
-    if (current_user.role or "").strip().lower() == "admin":
-        raise HTTPException(status_code=403, detail="Admin accounts cannot upload CSV rosters.")
+    role = (current_user.role or "").strip().lower()
+    if role != "registrar":
+        raise HTTPException(
+            status_code=403,
+            detail="Unauthorized: Only Registrar accounts can import student CSV rosters."
+        )
 
 
 def _cashier_name(db: Session) -> str:
@@ -98,8 +104,8 @@ def _is_archived(student: Student) -> int:
 
 def _require_student_manager(current_user: User) -> None:
     role = (current_user.role or "").strip().lower()
-    if role not in {"admin", "cashier"}:
-        raise HTTPException(status_code=403, detail="Unauthorized: Admin or Cashier access required.")
+    if role not in {"cashier", "registrar"}:
+        raise HTTPException(status_code=403, detail="Unauthorized: Registrar or Cashier access required.")
 
 
 def find_student_by_id_or_lrn(
@@ -393,13 +399,16 @@ async def import_students_csv(
         other_paid = _parse_csv_amount(row.get("other_paid") or row.get("Other Paid") or row.get("other"))
         total_paid_generic = _parse_csv_amount(row.get("total_paid") or row.get("Total Paid") or row.get("balance_paid") or row.get("paid_amount") or row.get("already_paid"))
 
+        grade_benchmarks = get_grade_fee_benchmarks(grade)
+        benchmark_due_map = {b["category_name"]: b["total_due"] for b in grade_benchmarks}
+
         if total_paid_generic > 0 and (tuition_paid + reg_paid + books_paid + energy_paid + other_paid) == 0:
             rem = total_paid_generic
-            reg_paid = min(5700.0, rem); rem -= reg_paid
-            books_paid = min(6900.0, rem); rem -= books_paid
-            tuition_paid = min(19060.0, rem); rem -= tuition_paid
-            energy_paid = min(3000.0, rem); rem -= energy_paid
-            other_paid = min(1500.0, rem)
+            reg_paid = min(benchmark_due_map.get("Registration Fee", 5700.0), rem); rem -= reg_paid
+            books_paid = min(benchmark_due_map.get("Books", 6900.0), rem); rem -= books_paid
+            tuition_paid = min(benchmark_due_map.get("Tuition Fee", 19060.0), rem); rem -= tuition_paid
+            energy_paid = min(benchmark_due_map.get("Energy Fee", 3000.0), rem); rem -= energy_paid
+            other_paid = min(benchmark_due_map.get("Other Fees", 1500.0), rem)
 
         cat_paid_map = {
             "Tuition Fee": tuition_paid,
@@ -456,6 +465,26 @@ async def import_students_csv(
                 existing.parent_contact = parent_contact
             if parent_email:
                 existing.parent_email = parent_email
+
+            if not existing.fee_schedules:
+                for f in grade_benchmarks:
+                    db.add(StudentFeeSchedule(
+                        student_id=existing.id,
+                        category_name=f["category_name"],
+                        sub_description=f["sub_description"],
+                        total_due=f["total_due"],
+                        total_paid=0.0,
+                        remaining_balance=f["total_due"],
+                        school_year=existing.school_year or school_year,
+                    ))
+                db.flush()
+            else:
+                for fs in existing.fee_schedules:
+                    if (fs.total_due or 0.0) == 0.0 and (fs.total_paid or 0.0) == 0.0:
+                        due_amt = benchmark_due_map.get(fs.category_name, 0.0)
+                        if due_amt > 0:
+                            fs.total_due = due_amt
+                            fs.remaining_balance = due_amt
 
             has_payments = any(v > 0 for v in cat_paid_map.values())
             if has_payments:
@@ -539,12 +568,10 @@ async def import_students_csv(
         db.add(student)
         db.flush()
 
-        grade_benchmarks = get_grade_fee_benchmarks(grade)
         for f in grade_benchmarks:
             cat_name = f["category_name"]
-            paid_for_cat = cat_paid_map.get(cat_name, 0.0)
-            total_due_val = f["total_due"] if paid_for_cat > 0 else 0.0
-            paid_for_cat = min(total_due_val, paid_for_cat) if total_due_val > 0 else paid_for_cat
+            total_due_val = f["total_due"]
+            paid_for_cat = min(total_due_val, max(0.0, cat_paid_map.get(cat_name, 0.0)))
             rem_bal = max(0.0, total_due_val - paid_for_cat)
 
             fs = StudentFeeSchedule(
@@ -589,12 +616,13 @@ async def import_students_csv(
                 )
                 db.add(income)
 
+        is_superadmin = bool(current_user and (current_user.role or "").strip().lower() == "superadmin")
         imported.append({
             "student_id": sid,
             "full_name": name,
             "grade_level": grade,
             "section": section,
-            "initial_password": gen_pw
+            "initial_password": gen_pw if is_superadmin else None,
         })
 
     db.commit()
@@ -660,7 +688,7 @@ def get_students(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_current_user)
 ):
-    is_staff = bool(current_user and (current_user.role or "").lower() in {"admin", "cashier"})
+    is_password_viewer = bool(current_user and (current_user.role or "").lower() == "superadmin")
     query = db.query(Student).filter(func.coalesce(Student.is_archived, 0) == (1 if archived else 0))
 
     if grade_level and grade_level != "All":
@@ -685,7 +713,7 @@ def get_students(
             continue
 
         pw_changed = getattr(s, "password_changed", 0) or 0
-        init_pw = getattr(s, "initial_password", None) if (is_staff and not pw_changed) else None
+        init_pw = getattr(s, "initial_password", None) if (is_password_viewer and not pw_changed) else None
 
         resp = StudentResponse(
             id=s.id,
@@ -723,7 +751,7 @@ def get_student_detail(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_current_user)
 ):
-    is_staff = bool(current_user and (current_user.role or "").lower() in {"admin", "cashier"})
+    is_password_viewer = bool(current_user and (current_user.role or "").lower() == "superadmin")
     student = find_student_by_id_or_lrn(student_id, db, current_user)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
@@ -767,7 +795,7 @@ def get_student_detail(
 
     payments_resp.sort(key=lambda x: x.date_recorded or "", reverse=True)
     pw_changed = getattr(student, "password_changed", 0) or 0
-    init_pw = getattr(student, "initial_password", None) if (is_staff and not pw_changed) else None
+    init_pw = getattr(student, "initial_password", None) if (is_password_viewer and not pw_changed) else None
 
     ai_plan = generate_student_ai_payment_plan(student, db)
 
@@ -817,8 +845,13 @@ def get_student_ai_payment_plan_endpoint(
 def create_student(
     data: StudentCreate,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User = Depends(get_current_user)
 ):
+    if (current_user.role or "").strip().lower() != "registrar":
+        raise HTTPException(
+            status_code=403,
+            detail="Unauthorized: Only Registrar accounts can add student accounts."
+        )
     clean_sid = (data.student_id or "").strip()
     clean_name = _normalize_full_name(data.full_name)
     clean_grade = (data.grade_level or "").strip()
@@ -943,7 +976,7 @@ def create_student(
         total_paid=total_paid,
         outstanding_balance=outstanding,
         payment_status=payment_status,
-        initial_password=gen_pw,
+        initial_password=None,
         password_changed=0,
         is_archived=_is_archived(student),
         archived_at=getattr(student, "archived_at", None),
@@ -952,7 +985,17 @@ def create_student(
 
 
 @router.put("/{student_id}", response_model=StudentResponse)
-def update_student(student_id: str, data: StudentUpdate, db: Session = Depends(get_db)):
+def update_student(
+    student_id: str,
+    data: StudentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    if (current_user.role or "").strip().lower() != "registrar":
+        raise HTTPException(
+            status_code=403,
+            detail="Unauthorized: Only Registrar accounts can edit student records."
+        )
     student = find_student_by_id_or_lrn(student_id, db)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
@@ -1035,7 +1078,7 @@ def update_student(student_id: str, data: StudentUpdate, db: Session = Depends(g
         total_paid=total_paid,
         outstanding_balance=outstanding,
         payment_status=payment_status,
-        initial_password=getattr(student, "initial_password", None) if not pw_changed else None,
+        initial_password=None,
         password_changed=pw_changed,
         is_archived=_is_archived(student),
         archived_at=getattr(student, "archived_at", None),
@@ -1049,8 +1092,8 @@ def reset_student_password(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    if (current_user.role or "").lower() == "parent":
-        raise HTTPException(status_code=403, detail="Unauthorized: Admin or Cashier access required.")
+    if (current_user.role or "").strip().lower() != "superadmin":
+        raise HTTPException(status_code=403, detail="Unauthorized: Only SuperAdmin can reset forgotten student passwords.")
 
     student = find_student_by_id_or_lrn(student_id, db, current_user)
     if not student:
@@ -1154,6 +1197,9 @@ def record_student_payment(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_current_user)
 ):
+    if current_user and (current_user.role or "").strip().lower() != "cashier":
+        raise HTTPException(status_code=403, detail="Only Cashier accounts can record student payments.")
+
     student = find_student_by_id_or_lrn(student_id, db, current_user)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
@@ -1448,3 +1494,47 @@ def get_end_of_year_record(student_id: str, db: Session = Depends(get_db)):
             "administrator": "Michelle Jean Gormley"
         }
     }
+
+
+@router.post("/{student_id}/ai-chat")
+def student_parent_ai_chat(
+    student_id: str,
+    data: ParentAiChatRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    role = (current_user.role or "").strip().lower()
+    if role not in {"parent", "cashier"}:
+        raise HTTPException(status_code=403, detail="Unauthorized: Parent or Cashier access required.")
+
+    student = find_student_by_id_or_lrn(student_id, db, current_user)
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    if role == "parent":
+        my_sid = getattr(current_user, "student_id", current_user.id)
+        if int(student.id) != int(my_sid):
+            raise HTTPException(status_code=403, detail="You can only access AI assistance for your own child's account.")
+
+    targeted_notifs = db.query(PaymentNotification).filter(
+        ~PaymentNotification.title.like("Official Overdue Balance Notice%"),
+        (
+            (PaymentNotification.student_id == student.id) |
+            (
+                (PaymentNotification.student_id.is_(None)) &
+                (
+                    (PaymentNotification.grade_level == student.grade_level) |
+                    (PaymentNotification.grade_level.is_(None)) |
+                    (PaymentNotification.grade_level == "All Grades")
+                )
+            )
+        )
+    ).order_by(PaymentNotification.id.desc()).all()
+
+    return answer_parent_ai_chat(
+        student=student,
+        message=data.message,
+        history=data.history or [],
+        notifications=targeted_notifs,
+        db=db,
+    )

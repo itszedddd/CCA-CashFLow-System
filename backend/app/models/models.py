@@ -10,6 +10,8 @@ class User(Base):
     username = Column(String, unique=True, index=True)
     full_name = Column(String, nullable=True)
     hashed_password = Column(String)
+    initial_password = Column(String, nullable=True)
+    password_changed = Column(Integer, default=0)
     role = Column(String)
     is_active = Column(Integer, default=1)
     profile_picture = Column(String, nullable=True)
@@ -78,6 +80,15 @@ class PaymentNotification(Base):
     created_at = Column(String)
 
     student = relationship("Student", back_populates="notifications")
+
+
+class NotificationRead(Base):
+    __tablename__ = "notification_reads"
+
+    id = Column(Integer, primary_key=True, index=True)
+    notification_id = Column(Integer, ForeignKey("payment_notifications.id", ondelete="CASCADE"), index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), index=True)
+    read_at = Column(String, nullable=True)
 
 
 class IncomeCategory(Base):

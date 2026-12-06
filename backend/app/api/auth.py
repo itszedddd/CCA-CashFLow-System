@@ -57,7 +57,7 @@ def login(form_data: LoginRequest, db: Session = Depends(get_db)):
         if not is_pw_ok:
             raise HTTPException(
                 status_code=401,
-                detail="Invalid Student LRN or password. Please verify the generated LRN password from the School Admin/Registrar."
+                detail="Invalid Student LRN or password. Please verify the generated LRN password from the School SuperAdmin/Registrar."
             )
 
         token = create_access_token(data={"sub": student.student_id, "role": "Parent"})
@@ -81,9 +81,17 @@ def login(form_data: LoginRequest, db: Session = Depends(get_db)):
     raise HTTPException(status_code=401, detail="Invalid username / Student LRN or password.")
 
 
-@router.get("/me", response_model=UserResponse)
+@router.get("/me")
 def get_me(current_user: User = Depends(get_current_user)):
-    return current_user
+    return {
+        "id": current_user.id,
+        "username": current_user.username,
+        "full_name": current_user.full_name,
+        "role": current_user.role,
+        "is_active": current_user.is_active,
+        "profile_picture": current_user.profile_picture,
+        "created_at": current_user.created_at,
+    }
 
 
 @router.post("/change-password")
@@ -137,6 +145,8 @@ def change_password(
         raise HTTPException(status_code=401, detail="Current password is incorrect.")
 
     staff.hashed_password = get_password_hash(new_pw)
+    staff.initial_password = None
+    staff.password_changed = 1
     db.add(AuditLog(
         user_id=staff.id,
         action="Changed Account Password",

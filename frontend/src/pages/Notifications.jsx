@@ -142,6 +142,15 @@ export default function Notifications() {
     }
   };
 
+  const handleMarkRead = async (id) => {
+    try {
+      await api.put(`/notifications/${id}/read`);
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
+    } catch {
+      addToast('Failed to mark announcement as read', 'error');
+    }
+  };
+
   const handleDelete = async (id) => {
     try {
       await api.delete(`/notifications/${id}`);
@@ -211,10 +220,27 @@ export default function Notifications() {
                       {n.fee_type}
                     </span>
                     <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase font-cinzel bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300 border border-brand-200 dark:border-brand-800">
-                      {n.grade_level ? n.grade_level : 'All Students'}
+                      {n.student_id
+                        ? `Specific Student${n.grade_level ? ` • ${n.grade_level}` : ''}`
+                        : n.grade_level
+                        ? n.grade_level
+                        : 'All Students'}
                     </span>
+                    {isParent && !n.is_read && (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                        Unread
+                      </span>
+                    )}
                   </div>
-                  {!isParent && !isAdmin && (
+                  {isParent && !n.is_read ? (
+                    <button
+                      type="button"
+                      onClick={() => handleMarkRead(n.id)}
+                      className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px] font-bold cursor-pointer shrink-0"
+                    >
+                      Mark Read
+                    </button>
+                  ) : !isParent && !isAdmin && (
                     <button
                       onClick={() => handleDelete(n.id)}
                       className="p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer shrink-0"
