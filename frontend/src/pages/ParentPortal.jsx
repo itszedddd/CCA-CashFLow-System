@@ -35,7 +35,16 @@ export default function ParentPortal({ user }) {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
-  const chatEndRef = useRef(null);
+  const chatListRef = useRef(null);
+
+  const scrollChatBoxToBottom = () => {
+    setTimeout(() => {
+      const box = chatListRef.current;
+      if (box) {
+        box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+      }
+    }, 30);
+  };
 
   useEffect(() => {
     fetchParentData();
@@ -98,23 +107,26 @@ export default function ParentPortal({ user }) {
     const trimmed = (questionText ?? chatInput).trim();
     if (!trimmed || !student || chatLoading) return;
 
+    const priorHistory = chatMessages.slice(-8).map((m) => ({ role: m.role, text: m.text }));
     const nextHistory = [...chatMessages, { role: 'user', text: trimmed }];
     setChatMessages(nextHistory);
     setChatInput('');
     setChatLoading(true);
+    scrollChatBoxToBottom();
 
     try {
       const res = await api.post(`/students/${student.id}/ai-chat`, {
         message: trimmed,
-        history: nextHistory.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+        history: priorHistory,
       });
       setChatMessages((prev) => [...prev, { role: 'assistant', text: res.data.reply }]);
-      setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
+      scrollChatBoxToBottom();
     } catch {
       setChatMessages((prev) => [
         ...prev,
         { role: 'assistant', text: 'Unable to reach the assistant right now. Please try again.' },
       ]);
+      scrollChatBoxToBottom();
     } finally {
       setChatLoading(false);
     }
@@ -437,7 +449,10 @@ export default function ParentPortal({ user }) {
               ))}
             </div>
 
-            <div className="mt-3 h-56 overflow-y-auto space-y-2.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700">
+            <div
+              ref={chatListRef}
+              className="mt-3 h-56 overflow-y-auto space-y-2.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700"
+            >
               {chatMessages.map((msg, idx) => (
                 <div
                   key={idx}
@@ -461,7 +476,6 @@ export default function ParentPortal({ user }) {
                   </div>
                 </div>
               )}
-              <div ref={chatEndRef} />
             </div>
           </div>
 
