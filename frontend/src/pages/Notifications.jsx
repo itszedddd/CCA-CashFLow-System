@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import {
-  Bell, Plus, CheckCircle2, Megaphone, Trash2, Calendar
+  Bell, Plus, CheckCircle2, Megaphone, Trash2, Calendar, ShieldCheck, ArrowLeft
 } from 'lucide-react';
 import api from '../api';
 import { useToast } from '../components/Toast';
@@ -14,6 +14,7 @@ export default function Notifications() {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [reviewAnnouncement, setReviewAnnouncement] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const currentUser = (() => {
@@ -92,7 +93,7 @@ export default function Notifications() {
     }
   };
 
-  const handleCreate = async (e) => {
+  const handleReviewAnnouncement = (e) => {
     e.preventDefault();
     if (!form.title.trim() || !form.description.trim()) {
       addToast('Please enter announcement title and details', 'error');
@@ -102,11 +103,15 @@ export default function Notifications() {
       addToast('Please select a target student / parent', 'error');
       return;
     }
+    setReviewAnnouncement(true);
+  };
+
+  const submitAnnouncement = async () => {
     setSubmitting(true);
     try {
       const selectedStudent = studentsList.find((s) => s.id === Number(selectedStudentId));
       const payload = {
-        title: form.title,
+        title: form.title.trim(),
         fee_type: form.fee_type,
         grade_level:
           targetType === 'student'
@@ -115,7 +120,7 @@ export default function Notifications() {
               ? form.grade_level
               : null,
         student_id: targetType === 'student' ? Number(selectedStudentId) : null,
-        description: form.description,
+        description: form.description.trim(),
         amount: parseFloat(form.amount) || 0.0,
         due_date: form.due_date || null
       };
@@ -123,6 +128,7 @@ export default function Notifications() {
       await api.post('/notifications/', payload);
       addToast('Payment announcement published! Parents can now view it in their portal.', 'success');
       setShowModal(false);
+      setReviewAnnouncement(false);
       setForm({
         title: '',
         fee_type: 'Educational Tour',
@@ -292,14 +298,84 @@ export default function Notifications() {
       {showModal && (
         <Modal
           isOpen={showModal}
-          onClose={() => setShowModal(false)}
+          onClose={() => {
+            setShowModal(false);
+            setReviewAnnouncement(false);
+          }}
           title="Post Payment Announcement"
           maxWidth="max-w-lg"
         >
           <p className="text-xs text-slate-400 -mt-2 mb-5">
             Announce upcoming events, educational tours, or activity contributions
           </p>
-          <form onSubmit={handleCreate} className="space-y-4">
+          {reviewAnnouncement ? (
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 space-y-1">
+                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-300 font-bold font-cinzel text-xs uppercase tracking-wider">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Double-Check Announcement Text Before Publishing</span>
+                </div>
+                <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                  Review every word, target recipient, and peso figure before notifying parent accounts.
+                </p>
+              </div>
+              <dl className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs">
+                <div className="col-span-2">
+                  <dt className="text-[10px] uppercase font-bold text-slate-400 font-cinzel">Title</dt>
+                  <dd className="font-bold text-slate-900 dark:text-white mt-0.5 break-words">{form.title.trim()}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase font-bold text-slate-400 font-cinzel">Target Audience</dt>
+                  <dd className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
+                    {targetType === 'student'
+                      ? (studentsList.find((s) => s.id === Number(selectedStudentId))?.full_name || 'Specific Student')
+                      : targetType === 'grade'
+                      ? form.grade_level
+                      : 'Entire School'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase font-bold text-slate-400 font-cinzel">Fee Amount</dt>
+                  <dd className="font-mono font-black text-brand-700 dark:text-brand-300 mt-0.5">
+                    {formatPeso(parseFloat(form.amount) || 0)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase font-bold text-slate-400 font-cinzel">Type</dt>
+                  <dd className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{form.fee_type}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase font-bold text-slate-400 font-cinzel">Due Date</dt>
+                  <dd className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">{form.due_date || 'TBA'}</dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-[10px] uppercase font-bold text-slate-400 font-cinzel">Announcement Details</dt>
+                  <dd className="text-slate-700 dark:text-slate-300 mt-0.5 break-words whitespace-pre-wrap">{form.description.trim()}</dd>
+                </div>
+              </dl>
+              <div className="pt-2 flex gap-2 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setReviewAnnouncement(false)}
+                  disabled={submitting}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to Edit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={submitAnnouncement}
+                  disabled={submitting}
+                  className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>{submitting ? 'Publishing...' : 'Confirm & Publish'}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+          <form onSubmit={handleReviewAnnouncement} className="space-y-4">
               <div>
                 <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-1 font-cinzel" htmlFor="announcement-title">
                   Announcement Title
@@ -477,10 +553,11 @@ export default function Notifications() {
                   disabled={submitting}
                   className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-sm cursor-pointer disabled:opacity-50"
                 >
-                  {submitting ? 'Publishing...' : 'Publish Announcement'}
+                  Review Before Publishing
                 </button>
               </div>
           </form>
+          )}
         </Modal>
       )}
     </div>

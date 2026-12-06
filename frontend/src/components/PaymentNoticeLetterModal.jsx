@@ -22,9 +22,9 @@ export default function PaymentNoticeLetterModal({ letterData, onClose }) {
       hideHeader
       printable
       autoFocusClose={false}
-      className="bg-white"
+      className="bg-white dark:bg-white text-slate-900 dark:text-slate-900 border-slate-200 dark:border-slate-200 [color-scheme:light]"
     >
-      <div className="p-3 sm:p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 print:hidden">
+      <div className="p-3 sm:p-4 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 print:hidden text-slate-800">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
             <span className="text-xs font-bold text-slate-700 uppercase tracking-wider font-cinzel truncate">
@@ -50,7 +50,7 @@ export default function PaymentNoticeLetterModal({ letterData, onClose }) {
           </div>
         </div>
 
-        <div className="p-6 sm:p-10 font-sans overflow-y-auto print:overflow-visible print:p-6 print:py-4" id="printable-letter">
+        <div className="p-6 sm:p-10 font-sans overflow-y-auto bg-white text-slate-900 print:overflow-visible print:p-6 print:py-4" id="printable-letter">
           <div className="text-center pb-3 mb-4 print:pb-2 print:mb-2.5">
             <img
               src={CCA_OFFICE_INFO.crestLogoUrl}

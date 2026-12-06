@@ -14,7 +14,12 @@ except Exception:
 from sqlalchemy.orm import Session
 from ..models.models import Income, IncomeCategory, AuditLog
 from .ai_copy import pick, money, student_forename
-from .gemini import enabled as gemini_enabled, fingerprint as gemini_fingerprint, generate_json as gemini_json
+from .gemini import (
+    enabled as gemini_enabled,
+    fingerprint as gemini_fingerprint,
+    generate_json as gemini_json,
+    generate_chat_reply as gemini_chat_reply,
+)
 
 CCA_FEE_BENCHMARKS = {
     "Tuition Fees": {
@@ -1908,35 +1913,53 @@ def answer_parent_ai_chat(
             "predicted_clearance": plan.get("predicted_clearance_date"),
             "recent_receipts": recent_receipts,
             "targeted_announcements": notif_rows,
-            "recent_chat_history": (history or [])[-6:],
-            "user_question": (message or "").strip()[:500],
         }
-        generated = gemini_json(
-            cache_key="parent-chat:" + gemini_fingerprint(chat_facts),
-            system_instruction=(
-                "You are the Calvary Christian Academy Parent & Student Financial Assistant. "
-                "Answer the user's question warmly and concisely in plain English using ONLY the supplied student facts. "
-                "Never invent balances, receipts, dates, or school policies. Format all Philippine Peso figures with ₱ and two decimals. "
-                "Include practical next-step suggestions for paying at the School Cashier when helpful."
-            ),
-            prompt=(
-                "Answer this parent/student question using the live account data below:\n"
-                + json.dumps(chat_facts, ensure_ascii=False, indent=2)
-                + "\nReturn JSON with key reply (string, max 120 words)."
-            ),
-            schema={
-                "type": "object",
-                "properties": {"reply": {"type": "string"}},
-                "required": ["reply"],
-            },
+        system_prompt = (
+            "You are the Calvary Christian Academy (CCA) Parent & Student Financial Assistant. "
+            "Respond naturally, empathetically, and conversationally in plain English (under 140 words) "
+            "using ONLY the live student account facts supplied below. "
+            "Pay close attention to the conversation history so follow-up questions like 'how?' or "
+            "'what should I do?' directly continue the previous topic instead of repeating a full account summary. "
+            "If the parent mentions not having money yet or financial difficulty, reassure them gently and give "
+            "practical steps (such as coordinating with the CCA School Cashier / Finance Office for a promissory "
+            "arrangement or partial installment when funds arrive, starting with the smallest due item or monthly plan). "
+            "Never invent balances, receipts, dates, discounts, or school rules not in the facts. "
+            "Format all Philippine Peso figures with ₱ and two decimals.\n\n"
+            "LIVE STUDENT ACCOUNT FACTS (JSON):\n"
+            + json.dumps(chat_facts, ensure_ascii=False, indent=2)
+        )
+        cache_payload = {
+            "facts": chat_facts,
+            "history": (history or [])[-8:],
+            "message": (message or "").strip()[:500],
+        }
+        generated_reply = gemini_chat_reply(
+            cache_key="parent-chat-v2:" + gemini_fingerprint(cache_payload),
+            system_instruction=system_prompt,
+            history=history or [],
+            message=message,
             max_output_tokens=600,
         )
-        if generated and str(generated.get("reply") or "").strip():
-            reply_text = str(generated["reply"]).strip()[:1000]
+        if generated_reply and generated_reply.strip():
+            reply_text = generated_reply.strip()[:1200]
 
     if not reply_text:
         q = (message or "").strip().lower()
         open_items = [r for r in schedule_rows if r["remaining"] > 0]
+        last_assistant = ""
+        for turn in reversed(history or []):
+            if isinstance(turn, dict) and str(turn.get("role") or "").lower() in ("assistant", "model"):
+                last_assistant = str(turn.get("text") or turn.get("content") or "").lower()
+                break
+
+        hardship_words = (
+            "no money", "dont have money", "don't have money", "no budget", "tight budget",
+            "cant pay", "can't pay", "cannot pay", "unable to pay", "short on cash",
+            "no cash", "haven't got money", "havent got money", "hardship", "delay", "promissory",
+            "next month", "not yet paid", "no funds", "lack money", "short",
+        )
+        followup_words = ("how", "what should i do", "steps", "where do i", "what now", "explain", "guide")
+
         if any(k in q for k in ("receipt", "or ", "or#", "history", "paid already", "last payment")):
             if recent_receipts:
                 lines = [f"• {r['or_number'] or 'OR'} ({r['fee_type']}): {money(r['amount'])} via {r['method']}" for r in recent_receipts[:3]]
@@ -1960,6 +1983,37 @@ def answer_parent_ai_chat(
                 "To update your Parent Portal password, click 'Change Password' at the top of this page. "
                 "If you forgot your password, contact the School SuperAdmin for a password reset; for name/grade updates, coordinate with the School Registrar."
             )
+        elif any(k in q for k in hardship_words):
+            if total_outstanding <= 0:
+                reply_text = f"You don't need to worry right now — {first}'s SY {student.school_year} balance is already ₱0.00 (100% cleared)."
+            else:
+                top_step = plan.get("settlement_steps", [{}])[0]
+                focus_amt = money(top_step["amount"]) if top_step.get("amount") else money(total_outstanding)
+                focus_cat = top_step.get("category") or "tuition"
+                reply_text = (
+                    f"It's completely okay if funds aren't available yet. Since {first} has {money(total_outstanding)} remaining, "
+                    f"visit or message the CCA School Cashier / Finance Office to let them know your expected pay date or request a short promissory arrangement. "
+                    f"When you're ready to pay even a partial amount, you don't need to settle everything at once — starting with {focus_amt} toward {focus_cat} keeps the schedule on track."
+                )
+        elif any(k in q for k in followup_words) and len(q) <= 45:
+            if any(w in last_assistant for w in ("promissory", "not available", "funds", "okay", "financial", "cashier", "difficulty")):
+                top_step = plan.get("settlement_steps", [{}])[0]
+                focus_amt = money(top_step["amount"]) if top_step.get("amount") else money(total_outstanding)
+                reply_text = (
+                    f"Here is what to do step by step:\n"
+                    f"1. Visit the CCA School Cashier's Window (or contact the Finance Office) and give {student.full_name}'s name and LRN ({student.student_id}).\n"
+                    f"2. Inform them when you expect funds so they can note a promissory schedule before exams/deadlines.\n"
+                    f"3. Once ready, bring even a partial payment (such as {focus_amt} for {top_step.get('category', 'Tuition Fee')}) via Cash or Check and keep your Official Receipt (OR #)."
+                )
+            else:
+                top_step = plan.get("settlement_steps", [{}])[0]
+                focus_amt = money(top_step["amount"]) if top_step.get("amount") else money(total_outstanding)
+                reply_text = (
+                    f"You can pay directly at the CCA School Cashier's Window:\n"
+                    f"1. Present {student.full_name}'s name / LRN ({student.student_id}) and mention {top_step.get('category', 'the fee category')}.\n"
+                    f"2. Settle {focus_amt} (or your available partial amount) via Cash or Check.\n"
+                    f"3. Keep the physical Official Receipt (OR #) — your Parent Portal balance updates right away."
+                )
         elif any(k in q for k in ("next", "recommend", "suggest", "plan", "installment", "how much", "pay")):
             if total_outstanding <= 0:
                 reply_text = f"Great news — {first}'s SY {student.school_year} balance is already {money(0.0)} (100% cleared)."

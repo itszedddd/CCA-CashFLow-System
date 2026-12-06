@@ -7,7 +7,17 @@ import time
 import urllib.request
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GENERATE_CONTENT_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+CHAT_MODELS = [
+    m for m in dict.fromkeys([
+        os.getenv("GEMINI_CHAT_MODEL", "").strip(),
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        os.getenv("GEMINI_MODEL", "").strip(),
+    ]) if m
+]
 CACHE_TTL = 3600
 _cache = {}
 _lock = threading.Lock()
@@ -110,3 +120,79 @@ def generate_json(cache_key, system_instruction, prompt, schema, max_output_toke
         detail = str(exc)[:300]
         print(f"[gemini] using fallback: {type(exc).__name__}: {detail}")
         return None
+
+
+def _extract_generate_content_text(payload):
+    for cand in payload.get("candidates", []) or []:
+        parts = ((cand.get("content") or {}).get("parts")) or []
+        chunks = [p.get("text", "").strip() for p in parts if isinstance(p.get("text"), str) and p.get("text").strip()]
+        if chunks:
+            return "\n".join(chunks).strip()
+    return ""
+
+
+def generate_chat_reply(cache_key, system_instruction, history, message, max_output_tokens=600):
+    """Multi-turn conversational Gemini reply via standard generateContent REST API."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    cached = _cache_get(cache_key)
+    if isinstance(cached, str) and cached.strip():
+        return cached
+
+    contents = []
+    for turn in (history or [])[-8:]:
+        if not isinstance(turn, dict):
+            continue
+        text = str(turn.get("text") or turn.get("content") or "").strip()
+        if not text:
+            continue
+        raw_role = str(turn.get("role") or "user").strip().lower()
+        role = "model" if raw_role in ("assistant", "model", "bot", "ai") else "user"
+        if contents and contents[-1]["role"] == role:
+            contents[-1]["parts"].append({"text": text[:800]})
+        else:
+            contents.append({"role": role, "parts": [{"text": text[:800]}]})
+
+    clean_message = str(message or "").strip()[:600]
+    if clean_message:
+        if contents and contents[-1]["role"] == "user":
+            contents[-1]["parts"].append({"text": clean_message})
+        else:
+            contents.append({"role": "user", "parts": [{"text": clean_message}]})
+    elif not contents:
+        return None
+
+    body = {
+        "systemInstruction": {"parts": [{"text": str(system_instruction or "")}]},
+        "contents": contents,
+        "generationConfig": {
+            "maxOutputTokens": max_output_tokens,
+            "temperature": 0.45,
+        },
+    }
+    raw_body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+
+    for model_name in CHAT_MODELS:
+        request = urllib.request.Request(
+            GENERATE_CONTENT_URL.format(model=model_name),
+            data=raw_body,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            text = _strip_fences(_extract_generate_content_text(payload))
+            if text:
+                _cache_set(cache_key, text)
+                return text
+        except Exception as exc:
+            detail = str(exc)[:220]
+            print(f"[gemini-chat] {model_name} fallback: {type(exc).__name__}: {detail}")
+
+    return None

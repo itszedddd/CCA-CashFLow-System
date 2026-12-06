@@ -24,6 +24,7 @@ export default function AnomalyDetection() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [cashierNotes, setCashierNotes] = useState('');
+  const [pendingResolutionAction, setPendingResolutionAction] = useState(null);
   const tableContainerRef = useRef(null);
   const addToast = useToast();
 
@@ -116,6 +117,7 @@ export default function AnomalyDetection() {
       );
       setSelectedTx(null);
       setCashierNotes('');
+      setPendingResolutionAction(null);
       fetchTransactions();
       fetchSummary();
     } catch (err) {
@@ -711,7 +713,10 @@ export default function AnomalyDetection() {
       {selectedTx && (
         <Modal
           isOpen={!!selectedTx}
-          onClose={() => setSelectedTx(null)}
+          onClose={() => {
+            setSelectedTx(null);
+            setPendingResolutionAction(null);
+          }}
           title={`AI Anomaly Diagnostics • ${selectedTx.or_number || 'Transaction'}`}
           maxWidth="max-w-2xl"
         >
@@ -824,13 +829,20 @@ export default function AnomalyDetection() {
             )}
 
             <div className="space-y-1 pt-2">
-              <label className="text-[11px] font-bold uppercase font-cinzel tracking-wider text-slate-500">
+              <label
+                htmlFor="cashier-anomaly-notes"
+                className="text-[11px] font-bold uppercase font-cinzel tracking-wider text-slate-500"
+              >
                 Cashier Review Notes / Physical Envelope Verification Log
               </label>
               <textarea
+                id="cashier-anomaly-notes"
                 rows={2}
                 value={cashierNotes}
-                onChange={(e) => setCashierNotes(e.target.value)}
+                onChange={(e) => {
+                  setCashierNotes(e.target.value);
+                  setPendingResolutionAction(null);
+                }}
                 placeholder="e.g. Cross-checked with student brown envelope. Payment verified for 2 months advance tuition."
                 className="w-full p-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
               />
@@ -850,12 +862,53 @@ export default function AnomalyDetection() {
                   Close
                 </button>
               </div>
+            ) : pendingResolutionAction ? (
+              <div className="p-3.5 rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold uppercase font-cinzel text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>
+                      Confirm Action:{' '}
+                      {pendingResolutionAction === 'verify_clear' ? 'Verify & Clear' : 'Flag for Correction'}
+                    </span>
+                  </span>
+                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                    {formatPeso(selectedTx.amount)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-amber-800 dark:text-amber-200 break-words">
+                  Audit Note:{' '}
+                  <strong className="font-semibold">
+                    {cashierNotes.trim() || 'Verified and confirmed against source records by Cashier'}
+                  </strong>
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingResolutionAction(null)}
+                    className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
+                  >
+                    Back to Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResolve(selectedTx.id, pendingResolutionAction)}
+                    className={`px-4 py-1.5 rounded-xl text-white font-bold font-cinzel uppercase tracking-wider cursor-pointer shadow-sm ${
+                      pendingResolutionAction === 'verify_clear'
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : 'bg-rose-600 hover:bg-rose-700'
+                    }`}
+                  >
+                    Confirm Resolution
+                  </button>
+                </div>
+              </div>
             ) : (
             <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => handleToggleEnvelope(selectedTx.id, selectedTx.envelope_verified)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer"
               >
                 <FileCheck className="w-4 h-4 text-emerald-600" />
                 {selectedTx.envelope_verified === 1 || selectedTx.anomaly_status === 'Verified_Cleared' ? 'Mark Envelope Unchecked' : 'Verify in Envelope'}
@@ -864,7 +917,7 @@ export default function AnomalyDetection() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleResolve(selectedTx.id, 'mark_correction')}
+                  onClick={() => setPendingResolutionAction('mark_correction')}
                   className="px-3.5 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-950/40 font-semibold transition cursor-pointer"
                 >
                   Flag for Correction
@@ -872,7 +925,7 @@ export default function AnomalyDetection() {
                 <button
                   type="button"
                   title="Verify and clear this transaction"
-                  onClick={() => handleResolve(selectedTx.id, 'verify_clear')}
+                  onClick={() => setPendingResolutionAction('verify_clear')}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition font-cinzel uppercase tracking-wider cursor-pointer shadow-sm flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />

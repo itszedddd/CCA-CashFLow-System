@@ -13,6 +13,12 @@ import PaymentNoticeLetterModal from '../components/PaymentNoticeLetterModal';
 import ConfirmModal from '../components/ConfirmModal';
 import YearlyRecordModal from '../components/YearlyRecordModal';
 import Modal from '../components/Modal';
+import {
+  DoubleVerifyField,
+  PaymentDoubleCheckReview,
+  findFirstMismatch,
+  isAmountVerified,
+} from '../components/DoubleVerifyInput';
 import { formatPeso, formatPHDateTime, resolveSection, getGradeFeeBenchmarks } from '../utils/schoolData';
 
 const CATEGORY_ICONS = {
@@ -53,11 +59,15 @@ export default function StudentProfile() {
   const [yearlyRecordData, setYearlyRecordData] = useState(null);
 
   const [orNumber, setOrNumber] = useState('');
+  const [confirmOrNumber, setConfirmOrNumber] = useState('');
   const [feeType, setFeeType] = useState('Tuition Fee');
   const [paymentAmount, setPaymentAmount] = useState('');
+  const [confirmPaymentAmount, setConfirmPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('Cash');
   const [refNumber, setRefNumber] = useState('');
+  const [confirmRefNumber, setConfirmRefNumber] = useState('');
   const [remarks, setRemarks] = useState('');
+  const [reviewPayment, setReviewPayment] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState(null);
@@ -109,6 +119,7 @@ export default function StudentProfile() {
 
   const openPaymentModalForCategory = (catName, remainingBal) => {
     setOrNumber('');
+    setConfirmOrNumber('');
     setFeeType(catName);
     if (catName === 'Tuition Fee') {
       setPaymentAmount('1906.00');
@@ -117,8 +128,11 @@ export default function StudentProfile() {
     } else {
       setPaymentAmount(remainingBal > 0 ? remainingBal.toFixed(2) : '');
     }
+    setConfirmPaymentAmount('');
     setRemarks('');
     setRefNumber('');
+    setConfirmRefNumber('');
+    setReviewPayment(false);
     setShowPaymentModal(true);
   };
 
@@ -132,11 +146,21 @@ export default function StudentProfile() {
 
 
 
-  const handleRecordPayment = async (e) => {
+  const handleReviewPayment = (e) => {
     e.preventDefault();
     const cleanOr = orNumber.trim();
     if (!cleanOr) {
       addToast('Please enter the Official Receipt (OR) Number from the physical receipt', 'error');
+      return;
+    }
+    const orMismatch = findFirstMismatch(cleanOr, confirmOrNumber);
+    if (!confirmOrNumber.trim() || orMismatch) {
+      addToast(
+        orMismatch
+          ? `OR Number mismatch — ${orMismatch.reason}`
+          : 'Please re-enter the Official Receipt (OR) Number to confirm no typos.',
+        'error'
+      );
       return;
     }
     const amountVal = parseFloat(paymentAmount);
@@ -144,6 +168,28 @@ export default function StudentProfile() {
       addToast('Please enter a valid payment amount', 'error');
       return;
     }
+    if (!isAmountVerified(paymentAmount, confirmPaymentAmount)) {
+      addToast('Entered Amount and Confirm Amount do not match. Check every digit.', 'error');
+      return;
+    }
+    if (refNumber.trim()) {
+      const refMismatch = findFirstMismatch(refNumber, confirmRefNumber);
+      if (!confirmRefNumber.trim() || refMismatch) {
+        addToast(
+          refMismatch
+            ? `Reference # mismatch — ${refMismatch.reason}`
+            : 'Please re-enter the Reference / Check # to verify exact spelling.',
+          'error'
+        );
+        return;
+      }
+    }
+    setReviewPayment(true);
+  };
+
+  const submitPayment = async () => {
+    const cleanOr = orNumber.trim();
+    const amountVal = parseFloat(paymentAmount);
 
     setSubmitting(true);
     try {
@@ -152,7 +198,7 @@ export default function StudentProfile() {
         fee_type: feeType,
         amount: amountVal,
         payment_method: paymentMethod,
-        reference_number: refNumber || null,
+        reference_number: refNumber.trim() || null,
         description: `Payment for ${feeType} - ${student.full_name}`,
         remarks: remarks || null,
         envelope_verified: 1
@@ -164,6 +210,7 @@ export default function StudentProfile() {
         addToast(res.data.message || 'Payment recorded successfully!', 'success');
       }
       setShowPaymentModal(false);
+      setReviewPayment(false);
 
       if (res.data.receipt) {
         setSelectedReceipt(res.data.receipt);
@@ -270,6 +317,14 @@ export default function StudentProfile() {
               <span>Record Payment</span>
             </button>
           )}
+          <button
+            onClick={handleOpenNoticeLetter}
+            className="px-3.5 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-sm cursor-pointer"
+            title="Generate official payment notice letter for parents"
+          >
+            <FileText className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
+            <span>Notice Letter</span>
+          </button>
           {!isAdmin && (
             <button
               onClick={handleArchiveToggle}
@@ -287,14 +342,6 @@ export default function StudentProfile() {
               <span>{student.is_archived ? 'Restore Student' : 'Archive Student'}</span>
             </button>
           )}
-          <button
-            onClick={handleOpenNoticeLetter}
-            className="px-3.5 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-sm cursor-pointer"
-            title="Generate official payment notice letter for parents"
-          >
-            <FileText className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
-            <span>Notice Letter</span>
-          </button>
           <button
             onClick={handleOpenYearlyRecord}
             className="px-3.5 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-sm cursor-pointer"
@@ -767,7 +814,10 @@ export default function StudentProfile() {
       {showPaymentModal && (
         <Modal
           isOpen={showPaymentModal}
-          onClose={() => setShowPaymentModal(false)}
+          onClose={() => {
+            setShowPaymentModal(false);
+            setReviewPayment(false);
+          }}
           title="Record Payment Collection"
           maxWidth="max-w-lg"
           autoFocusClose={false}
@@ -775,23 +825,50 @@ export default function StudentProfile() {
           <p className="text-xs text-slate-400 -mt-2 mb-5">
             Student: <span className="font-bold text-brand-600 dark:text-brand-300">{student.full_name}</span> ({student.grade_level})
           </p>
-          <form onSubmit={handleRecordPayment} className="space-y-4">
-              <div className="p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl">
-                <label className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-widest block mb-1.5 font-cinzel flex items-center gap-1.5" htmlFor="physical-official-receipt-or-number">
-                  <Receipt className="w-3.5 h-3.5" />
-                  <span>Physical Official Receipt (OR) Number <span className="text-rose-500 dark:text-rose-400">*</span></span>
-                </label>
-                <input id="physical-official-receipt-or-number"
-                  type="text"
+          {reviewPayment ? (
+            <PaymentDoubleCheckReview
+              studentName={student.full_name}
+              gradeLevel={student.grade_level}
+              orNumber={orNumber.trim()}
+              feeType={feeType}
+              amount={paymentAmount}
+              paymentMethod={paymentMethod}
+              referenceNumber={refNumber}
+              remarks={remarks}
+              submitting={submitting}
+              submitLabel="Issue Receipt & Save Payment"
+              onBack={() => setReviewPayment(false)}
+              onConfirm={submitPayment}
+            />
+          ) : (
+          <form onSubmit={handleReviewPayment} className="space-y-4">
+              <div className="p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl space-y-3">
+                <div>
+                  <label className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-widest block mb-1.5 font-cinzel flex items-center gap-1.5" htmlFor="physical-official-receipt-or-number">
+                    <Receipt className="w-3.5 h-3.5" />
+                    <span>Physical Official Receipt (OR) Number <span className="text-rose-500 dark:text-rose-400">*</span></span>
+                  </label>
+                  <input id="physical-official-receipt-or-number"
+                    type="text"
+                    required
+                    value={orNumber}
+                    onChange={(e) => setOrNumber(e.target.value)}
+                    placeholder="Enter OR # from physical receipt (e.g. OR-2026-00412)"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <DoubleVerifyField
+                  id="confirm-profile-or-number"
+                  name="confirm_or_number"
+                  label="Re-enter OR Number (Double Verification)"
+                  expectedValue={orNumber}
+                  confirmValue={confirmOrNumber}
+                  onChange={setConfirmOrNumber}
+                  placeholder="Type exact OR # again"
                   required
-                  value={orNumber}
-                  onChange={(e) => setOrNumber(e.target.value)}
-                  placeholder="Enter OR # from physical receipt (e.g. OR-2026-00412)"
-                  className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-emerald-500"
                 />
-                <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 mt-1">
-                  Required: enter the exact OR number printed on the physical receipt.
-                </p>
               </div>
 
               <div>
@@ -850,6 +927,7 @@ export default function StudentProfile() {
                     } else {
                       setPaymentAmount('0.00');
                     }
+                    setConfirmPaymentAmount('');
                   }}
                   className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
                 >
@@ -864,18 +942,33 @@ export default function StudentProfile() {
                 </select>
               </div>
 
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-300 uppercase tracking-widest block mb-1.5 font-cinzel" htmlFor="payment-amount">
-                  Amount to Collect (₱)
-                </label>
-                <input id="payment-amount"
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500 dark:text-slate-300 uppercase tracking-widest block mb-1.5 font-cinzel" htmlFor="payment-amount">
+                    Amount to Collect (₱)
+                  </label>
+                  <input id="payment-amount"
+                    type="number"
+                    step="0.01"
+                    required
+                    value={paymentAmount}
+                    onChange={(e) => setPaymentAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-lg font-mono font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
+                  />
+                </div>
+                <DoubleVerifyField
+                  id="confirm-profile-payment-amount"
+                  name="confirm_payment_amount"
+                  label="Re-enter Amount (₱) (Double Verification)"
                   type="number"
                   step="0.01"
+                  numeric
+                  expectedValue={paymentAmount}
+                  confirmValue={confirmPaymentAmount}
+                  onChange={setConfirmPaymentAmount}
+                  placeholder="Re-enter exact peso amount"
                   required
-                  value={paymentAmount}
-                  onChange={(e) => setPaymentAmount(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-lg font-mono font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-brand-500"
                 />
 
                 {(() => {
@@ -946,10 +1039,25 @@ export default function StudentProfile() {
                     value={refNumber}
                     onChange={(e) => setRefNumber(e.target.value)}
                     placeholder="Optional reference"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-white outline-none"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-800 dark:text-white outline-none"
                   />
                 </div>
               </div>
+
+              {refNumber.trim() && (
+                <DoubleVerifyField
+                  id="confirm-profile-ref-number"
+                  name="confirm_ref_number"
+                  label="Re-enter Reference / Check # (Double Verification)"
+                  expectedValue={refNumber}
+                  confirmValue={confirmRefNumber}
+                  onChange={setConfirmRefNumber}
+                  placeholder="Type exact Reference / Check # again"
+                  required
+                />
+              )}
 
               <div>
                 <label className="text-[11px] font-bold text-slate-500 dark:text-slate-300 uppercase tracking-widest block mb-1.5 font-cinzel" htmlFor="cashier-remarks-note">
@@ -978,10 +1086,11 @@ export default function StudentProfile() {
                 disabled={submitting}
                 className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider font-cinzel shadow-md transition disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
               >
-                {submitting ? 'Recording...' : 'Issue Receipt & Save Payment'}
+                Review &amp; Double-Check Entry
               </button>
             </div>
           </form>
+          )}
         </Modal>
       )}
 
