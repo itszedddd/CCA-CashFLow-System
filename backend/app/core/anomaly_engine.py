@@ -19,6 +19,7 @@ from .gemini import (
     fingerprint as gemini_fingerprint,
     generate_json as gemini_json,
     generate_chat_reply as gemini_chat_reply,
+    FREE_CHAT_MODELS,
 )
 
 CCA_FEE_BENCHMARKS = {
@@ -1837,6 +1838,7 @@ def answer_parent_ai_chat(
     history: Optional[List[Dict[str, str]]] = None,
     notifications: Optional[List[Any]] = None,
     db: Optional[Session] = None,
+    model: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Answers parent/student questions grounded strictly in the student's live
@@ -1897,8 +1899,16 @@ def answer_parent_ai_chat(
         suggestions.append(f"Announcement: {top_n['title']} — {money(top_n['amount'])}{due_str}.")
 
     reply_text = ""
+    model_used = "offline-fallback"
     if gemini_enabled():
         chat_facts = {
+            "school": {
+                "name": "Calvary Christian Academy (CCA)",
+                "office": "School Finance Office / Cashier's Window",
+                "campus": "City of San Jose del Monte, Bulacan",
+                "accepted_channels_currently_recorded": "Cash (at Cashier's Counter / Brown Envelope) and Check",
+                "online_payment_note": "Online transfers/bank deposits are not directly automated in the portal yet; parents should check directly with the Finance Office on campus during school hours before sending funds digitally.",
+            },
             "student_name": student.full_name,
             "lrn": student.student_id,
             "grade_level": student.grade_level,
@@ -1915,33 +1925,27 @@ def answer_parent_ai_chat(
             "targeted_announcements": notif_rows,
         }
         system_prompt = (
-            "You are the Calvary Christian Academy (CCA) Parent & Student Financial Assistant. "
-            "Respond naturally, empathetically, and conversationally in plain English (under 140 words) "
-            "using ONLY the live student account facts supplied below. "
-            "Pay close attention to the conversation history so follow-up questions like 'how?' or "
-            "'what should I do?' directly continue the previous topic instead of repeating a full account summary. "
-            "If the parent mentions not having money yet or financial difficulty, reassure them gently and give "
-            "practical steps (such as coordinating with the CCA School Cashier / Finance Office for a promissory "
-            "arrangement or partial installment when funds arrive, starting with the smallest due item or monthly plan). "
-            "Never invent balances, receipts, dates, discounts, or school rules not in the facts. "
-            "Format all Philippine Peso figures with ₱ and two decimals.\n\n"
-            "LIVE STUDENT ACCOUNT FACTS (JSON):\n"
+            "You are a warm, smart, natural conversational AI assistant inside the Calvary Christian Academy (CCA) Parent & Student Portal. "
+            "Talk like a real helpful human counselor — NEVER sound scripted, robotic, or repetitive.\n"
+            "Guidelines:\n"
+            "1. Parents or students may ask casual, unexpected, or completely out-of-context questions (e.g., 'I stubbed my toe', jokes, general parenting/school advice, greetings). Respond genuinely, warmly, and naturally to what they actually said without awkwardly forcing fee figures into casual replies.\n"
+            "2. When they ask about school fees, balances, installments, receipts, deadlines, online payment options, contacting the cashier, or financial hardship, answer directly using ONLY the live student account and school context below.\n"
+            "3. Never invent balances, phone numbers, emails, bank accounts, or receipts not present in the facts. Format Philippine Peso values with ₱ and two decimals.\n"
+            "4. Keep replies concise (typically 1-4 natural sentences unless steps are helpful).\n\n"
+            "LIVE ACCOUNT & SCHOOL CONTEXT:\n"
             + json.dumps(chat_facts, ensure_ascii=False, indent=2)
         )
-        cache_payload = {
-            "facts": chat_facts,
-            "history": (history or [])[-8:],
-            "message": (message or "").strip()[:500],
-        }
-        generated_reply = gemini_chat_reply(
-            cache_key="parent-chat-v2:" + gemini_fingerprint(cache_payload),
+        generated_reply, chosen_model = gemini_chat_reply(
+            cache_key="",
             system_instruction=system_prompt,
             history=history or [],
             message=message,
+            model=model,
             max_output_tokens=600,
         )
         if generated_reply and generated_reply.strip():
-            reply_text = generated_reply.strip()[:1200]
+            reply_text = generated_reply.strip()[:1500]
+            model_used = chosen_model
 
     if not reply_text:
         q = (message or "").strip().lower()
@@ -2037,18 +2041,27 @@ def answer_parent_ai_chat(
             else:
                 reply_text = f"{first} has paid {money(total_paid)} of {money(total_due)} and has ₱0.00 remaining balance."
         else:
-            verdict_line = plan.get("autonomous_decision", {}).get("verdict_narrative") or ""
-            next_btn = (plan.get("next_best_action") or {}).get("button_label")
-            reply_text = (
-                f"{first} ({student.grade_level}) has settled {money(total_paid)} of {money(total_due)} "
-                f"with {money(total_outstanding)} remaining. "
-                f"{verdict_line}"
-            ).strip()
-            if next_btn and total_outstanding > 0:
-                reply_text += f" Suggested focus: {next_btn.replace('Apply AI Plan: ', '')}."
+            finance_hints = ("money", "peso", "cost", "price", "school", "grade", "student", "summary", "status", "total", "paid", "settlement")
+            if any(k in q for k in finance_hints):
+                verdict_line = plan.get("autonomous_decision", {}).get("verdict_narrative") or ""
+                next_btn = (plan.get("next_best_action") or {}).get("button_label")
+                reply_text = (
+                    f"{first} ({student.grade_level}) has settled {money(total_paid)} of {money(total_due)} "
+                    f"with {money(total_outstanding)} remaining. "
+                    f"{verdict_line}"
+                ).strip()
+                if next_btn and total_outstanding > 0:
+                    reply_text += f" Suggested focus: {next_btn.replace('Apply AI Plan: ', '')}."
+            else:
+                reply_text = (
+                    f"The live Gemini AI service is temporarily unreachable right now, so I'm running in offline ledger mode. "
+                    f"I can still check {first}'s fee breakdown ({money(total_outstanding)} left), OR receipts, or announcements anytime."
+                )
 
     return {
         "reply": reply_text,
+        "model_used": model_used,
+        "available_models": FREE_CHAT_MODELS,
         "suggestions": suggestions,
         "ai_payment_plan": plan,
     }

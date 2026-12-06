@@ -1537,4 +1537,5 @@ def student_parent_ai_chat(
         history=data.history or [],
         notifications=targeted_notifs,
         db=db,
+        model=data.model,
     )

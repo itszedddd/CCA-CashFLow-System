@@ -10,6 +10,11 @@ from .seed_data import seed_database
 from .auth import get_password_hash, verify_password, SECRET_KEY, ALGORITHM
 from .core.timezone import ph_now_iso, resolve_section, generate_lrn_password
 import os
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
 
 Base.metadata.create_all(bind=engine)
 

@@ -18,6 +18,15 @@ const CATEGORY_ICONS = {
   'Other Fees': Sparkles,
 };
 
+const DEFAULT_FREE_AI_MODELS = [
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Fastest Free)' },
+  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Balanced Free)' },
+  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Smart Free)' },
+  { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash (Detailed Free)' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Latest Free)' },
+  { id: 'gemma-4-26b-a4b-it', label: 'Gemma 4 26B IT (Open Free)' },
+];
+
 export default function ParentPortal({ user }) {
   const addToast = useToast();
   const [student, setStudent] = useState(null);
@@ -35,6 +44,14 @@ export default function ParentPortal({ user }) {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
+  const [aiModels, setAiModels] = useState(DEFAULT_FREE_AI_MODELS);
+  const [selectedModel, setSelectedModel] = useState(() => {
+    try {
+      return localStorage.getItem('cca_cf_ai_model') || 'gemini-3.5-flash-lite';
+    } catch {
+      return 'gemini-3.5-flash-lite';
+    }
+  });
   const chatListRef = useRef(null);
 
   const scrollChatBoxToBottom = () => {
@@ -118,8 +135,15 @@ export default function ParentPortal({ user }) {
       const res = await api.post(`/students/${student.id}/ai-chat`, {
         message: trimmed,
         history: priorHistory,
+        model: selectedModel,
       });
-      setChatMessages((prev) => [...prev, { role: 'assistant', text: res.data.reply }]);
+      if (Array.isArray(res.data.available_models) && res.data.available_models.length > 0) {
+        setAiModels(res.data.available_models);
+      }
+      setChatMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: res.data.reply, modelUsed: res.data.model_used },
+      ]);
       scrollChatBoxToBottom();
     } catch {
       setChatMessages((prev) => [
@@ -416,17 +440,44 @@ export default function ParentPortal({ user }) {
 
         <div className="bg-white dark:bg-slate-800 rounded-3xl p-5 sm:p-6 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-700">
-              <div className="p-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800">
-                <Bot className="w-4 h-4" />
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-700">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="p-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800 shrink-0">
+                  <Bot className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold uppercase font-cinzel tracking-wider text-slate-800 dark:text-white">
+                    AI Student &amp; Parent Assistant
+                  </h3>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Ask anything about fees, balances, OR receipts, or general help
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-xs font-bold uppercase font-cinzel tracking-wider text-slate-800 dark:text-white">
-                  AI Student &amp; Parent Financial Assistant
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Ask about remaining balances, what to pay next, OR receipts, or deadlines
-                </p>
+              <div className="shrink-0">
+                <label htmlFor="ai-free-model-select" className="sr-only">
+                  Select Free AI Model
+                </label>
+                <select
+                  id="ai-free-model-select"
+                  value={selectedModel}
+                  onChange={(e) => {
+                    const nextModel = e.target.value;
+                    setSelectedModel(nextModel);
+                    try {
+                      localStorage.setItem('cca_cf_ai_model', nextModel);
+                    } catch {
+                    }
+                  }}
+                  title="Switch Free Gemini / Gemma AI Model"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-brand-500 cursor-pointer"
+                >
+                  {aiModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -465,7 +516,12 @@ export default function ParentPortal({ user }) {
                         : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    {msg.text}
+                    <div>{msg.text}</div>
+                    {msg.role === 'assistant' && msg.modelUsed && (
+                      <div className="mt-1.5 pt-1 border-t border-slate-100 dark:border-slate-700/70 text-[10px] font-mono text-slate-400">
+                        {msg.modelUsed === 'offline-fallback' ? 'Offline Ledger Fallback' : msg.modelUsed}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

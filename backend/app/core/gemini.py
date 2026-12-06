@@ -9,13 +9,15 @@ import urllib.request
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 GENERATE_CONTENT_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-CHAT_MODELS = [
-    m for m in dict.fromkeys([
-        os.getenv("GEMINI_CHAT_MODEL", "").strip(),
-        MODEL,
-        "gemini-2.5-flash",
-    ]) if m
+FREE_CHAT_MODELS = [
+    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest Free)"},
+    {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Balanced Free)"},
+    {"id": "gemini-3.6-flash", "label": "Gemini 3.6 Flash (Smart Free)"},
+    {"id": "gemini-3.7-flash", "label": "Gemini 3.7 Flash (Detailed Free)"},
+    {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash (Latest Free)"},
+    {"id": "gemma-4-26b-a4b-it", "label": "Gemma 4 26B IT (Open Free)"},
 ]
+FREE_CHAT_MODEL_IDS = {m["id"] for m in FREE_CHAT_MODELS}
 CACHE_TTL = 3600
 _cache = {}
 _lock = threading.Lock()
@@ -129,15 +131,55 @@ def _extract_generate_content_text(payload):
     return ""
 
 
-def generate_chat_reply(cache_key, system_instruction, history, message, max_output_tokens=600):
-    """Multi-turn conversational Gemini reply using interactions API first, then generateContent."""
+def resolve_chat_model(requested_model=None):
+    candidate = str(requested_model or "").strip()
+    if candidate in FREE_CHAT_MODEL_IDS:
+        return candidate
+    if MODEL in FREE_CHAT_MODEL_IDS:
+        return MODEL
+    return "gemini-3.5-flash-lite"
+
+
+def _call_interactions_text(api_key, model_name, system_instruction, prompt, max_output_tokens=600):
+    body = {
+        "model": model_name,
+        "input": prompt,
+        "store": False,
+        "system_instruction": system_instruction,
+        "generation_config": {
+            "max_output_tokens": max_output_tokens,
+            "temperature": 0.7,
+        },
+    }
+    request = urllib.request.Request(
+        URL,
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+            "Api-Revision": "2026-05-20",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=12) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    return _extract_text(payload)
+
+
+def generate_chat_reply(cache_key, system_instruction, history, message, model=None, max_output_tokens=600):
+    """Natural multi-turn conversational AI reply using the user's chosen free model."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
-        return None
+        return "", "offline-fallback"
 
-    cached = _cache_get(cache_key)
-    if isinstance(cached, str) and cached.strip():
-        return cached
+    primary_model = resolve_chat_model(model)
+    candidate_models = [
+        m for m in dict.fromkeys([
+            primary_model,
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+        ])
+    ]
 
     transcript_lines = []
     contents = []
@@ -158,66 +200,69 @@ def generate_chat_reply(cache_key, system_instruction, history, message, max_out
 
     clean_message = str(message or "").strip()[:600]
     if clean_message:
-        transcript_lines.append(f"Parent/Student (current message): {clean_message}")
+        transcript_lines.append(f"Parent/Student: {clean_message}")
         if contents and contents[-1]["role"] == "user":
             contents[-1]["parts"].append({"text": clean_message})
         else:
             contents.append({"role": "user", "parts": [{"text": clean_message}]})
     elif not contents:
-        return None
+        return "", "offline-fallback"
 
-    # Primary: proven /v1beta/interactions endpoint with configured MODEL
-    interaction_prompt = (
-        "Conversation transcript:\n"
-        + "\n".join(transcript_lines)
-        + "\n\nRespond directly to the current Parent/Student message. Return JSON {\"reply\": string}."
-    )
-    interaction_res = generate_json(
-        cache_key=cache_key + ":ix",
-        system_instruction=system_instruction,
-        prompt=interaction_prompt,
-        schema={
-            "type": "object",
-            "properties": {"reply": {"type": "string"}},
-            "required": ["reply"],
-        },
-        max_output_tokens=max_output_tokens,
-    )
-    if interaction_res and str(interaction_res.get("reply") or "").strip():
-        text = str(interaction_res["reply"]).strip()
-        _cache_set(cache_key, text)
-        return text
+    # Try standard multi-turn generateContent first across chosen + fallback free models
+    for model_name in candidate_models:
+        if model_name.startswith("gemma"):
+            # Gemma models handle instructions cleanest inline in user context
+            gemma_contents = list(contents)
+            first_text = gemma_contents[0]["parts"][0]["text"]
+            gemma_contents[0] = {
+                "role": "user",
+                "parts": [{"text": f"[Context & Role Instructions]\n{system_instruction}\n\n[User Message]\n{first_text}"}],
+            }
+            body = {
+                "contents": gemma_contents,
+                "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0.7},
+            }
+        else:
+            body = {
+                "systemInstruction": {"parts": [{"text": str(system_instruction or "")}]},
+                "contents": contents,
+                "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0.7},
+            }
 
-    # Secondary: generateContent REST API
-    body = {
-        "systemInstruction": {"parts": [{"text": str(system_instruction or "")}]},
-        "contents": contents,
-        "generationConfig": {
-            "maxOutputTokens": max_output_tokens,
-            "temperature": 0.45,
-        },
-    }
-    raw_body = json.dumps(body, ensure_ascii=False).encode("utf-8")
-
-    for model_name in CHAT_MODELS:
         request = urllib.request.Request(
             GENERATE_CONTENT_URL.format(model=model_name),
-            data=raw_body,
-            headers={
-                "Content-Type": "application/json",
-                "x-goog-api-key": api_key,
-            },
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=10) as response:
+            with urllib.request.urlopen(request, timeout=12) as response:
                 payload = json.loads(response.read().decode("utf-8"))
-            text = _strip_fences(_extract_generate_content_text(payload))
+            text = _extract_generate_content_text(payload)
             if text:
-                _cache_set(cache_key, text)
-                return text
+                return text, model_name
         except Exception as exc:
             detail = str(exc)[:220]
-            print(f"[gemini-chat] {model_name} fallback: {type(exc).__name__}: {detail}")
+            print(f"[gemini-chat-gc] {model_name}: {type(exc).__name__}: {detail}")
 
-    return None
+        if not model_name.startswith("gemma"):
+            try:
+                ix_prompt = (
+                    "Recent conversation:\n"
+                    + "\n".join(transcript_lines)
+                    + "\n\nRespond naturally to the latest Parent/Student message:"
+                )
+                text = _call_interactions_text(
+                    api_key=api_key,
+                    model_name=model_name,
+                    system_instruction=system_instruction,
+                    prompt=ix_prompt,
+                    max_output_tokens=max_output_tokens,
+                )
+                if text:
+                    return text, model_name
+            except Exception as exc:
+                detail = str(exc)[:220]
+                print(f"[gemini-chat-ix] {model_name}: {type(exc).__name__}: {detail}")
+
+    return "", "offline-fallback"

@@ -367,4 +367,5 @@ class RegisterStudentRequest(BaseModel):
 class ParentAiChatRequest(BaseModel):
     message: str
     history: Optional[List[Dict[str, str]]] = []
+    model: Optional[str] = None
 
